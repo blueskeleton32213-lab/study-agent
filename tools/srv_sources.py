@@ -1,0 +1,93 @@
+"""출처 보기: 자료 파일 찾기·텍스트 구간·쪽 이미지.
+
+app.py에서 나눠 옮긴 모듈 (동작 그대로). API 경로는 app.py의 Handler가 부른다."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from srv_core import ALLOWED_EXT, MATERIALS, ROOT, TEXTS, run_tool
+
+# ───────────────────────── 출처 보기 ─────────────────────────
+CACHE_HD = ROOT / "cache" / "hd"
+
+
+def material_path(rel: str) -> Path:
+    """materials/ 안의 파일만 허용.
+    materials/가 정션·링크일 수도 있어서 resolve()하면 실제 경로가 달라지므로,
+    검사는 실제 경로끼리 하고 돌려줄 땐 MATERIALS 기준 경로로 되돌린다 (relative_to(MATERIALS)가 깨지지 않게)."""
+    real = MATERIALS.resolve()
+    p = (MATERIALS / rel).resolve()
+    if not p.is_relative_to(real) or not p.is_file() or p.suffix.lower() not in ALLOWED_EXT:
+        raise ValueError(f"자료를 찾을 수 없어요: {rel}")
+    return MATERIALS / p.relative_to(real)
+
+
+def norm(s: str) -> str:
+    return re.sub(r"[\s_\-]+", "", s).lower()
+
+
+def find_source(name: str, subject: str | None) -> Path | None:
+    """답변에 적힌 파일명(확장자가 .md여도 됨)을 실제 자료 파일로 찾는다. 같은 이름이면 현재 과목 우선."""
+    stem = norm(Path(name).stem if Path(name).suffix.lower() in ALLOWED_EXT | {".md"} else name)
+    hits = [f for f in MATERIALS.rglob("*") if f.suffix.lower() in ALLOWED_EXT and norm(f.stem) == stem]
+    hits.sort(key=lambda f: f.parent.name != subject)
+    return hits[0] if hits else None
+
+
+def text_sections(src: Path) -> list[tuple[str, str]]:
+    """texts/의 추출본을 ## [..] 머리말 단위로 나눈다 → [(머리말, 본문)]"""
+    md = TEXTS / src.relative_to(MATERIALS).with_suffix(".md")
+    if not md.exists():
+        run_tool("extract.py", src.parent.name)
+    if not md.exists():
+        return []
+    chunks = re.split(r"^## \[(.+?)\]\s*$", md.read_text(encoding="utf-8"), flags=re.M)
+    return [(chunks[i], chunks[i + 1].strip()) for i in range(1, len(chunks) - 1, 2)]
+
+
+def best_section(secs: list[tuple[str, str]], hint: str) -> int:
+    """번호 없이 "3장 CDF 부분"처럼 적힌 출처 → 가장 알맞은 구간 번호(1부터).
+    목차처럼 모든 단어가 다 들어 있는 구간에 끌려가지 않도록, 본문 등장 횟수보다 '제목에 있는지'를 크게 본다."""
+    words = [w for w in re.split(r"[\s,.·()]+", hint) if len(w) >= 2 and w not in {"부분", "내용", "같은", "참고"}]
+    if not words:
+        return 1
+
+    def in_title(w: str, t: str) -> bool:
+        m = re.fullmatch(r"(\d+)장", w)  # "3장" ↔ "3.3 누적분포함수"
+        return w.lower() in t.lower() or bool(m and re.match(rf"{m.group(1)}\.\d", t))
+
+    scores = []
+    for title, body in secs:
+        title = re.sub(r"^(?:part|slide|p\.)\s*\d+\s*·?\s*", "", title)  # "part 106 · 3.3 누적분포함수" → "3.3 누적분포함수"
+        s = 10 * sum(in_title(w, title) for w in words) + sum(w.lower() in body.lower() for w in words)
+        if re.search(r"목록|목차|차례|요약$", title):
+            s -= 5
+        scores.append(s)
+    return scores.index(max(scores)) + 1 if max(scores) > 0 else 1
+
+
+def source_info(name: str, subject: str | None) -> dict:
+    src = find_source(name, subject)
+    if src is None:
+        raise ValueError(f"자료 목록에 없는 파일이에요: {name}")
+    rel = src.relative_to(MATERIALS).as_posix()
+    if src.suffix.lower() == ".pdf":
+        import pymupdf
+        with pymupdf.open(src) as doc:
+            count = len(doc)
+        return {"path": rel, "name": src.name, "kind": "pdf", "count": count}
+    return {"path": rel, "name": src.name, "kind": src.suffix.lower()[1:], "count": len(text_sections(src))}
+
+
+def render_page(rel: str, page: int) -> bytes:
+    import pymupdf
+    src = material_path(rel)
+    out = CACHE_HD / src.relative_to(MATERIALS).parent / f"{src.stem}_p{page}@220.png"
+    if not out.exists() or out.stat().st_mtime < src.stat().st_mtime:
+        with pymupdf.open(src) as doc:
+            if not 1 <= page <= len(doc):
+                raise ValueError(f"{page}쪽이 없어요 (전체 {len(doc)}쪽)")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            doc[page - 1].get_pixmap(dpi=220).save(out)
+    return out.read_bytes()
