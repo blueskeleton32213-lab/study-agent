@@ -159,126 +159,170 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "forbidden"}, 403)
         last_seen = time.time()
         path = urlparse(self.path).path
-        if path in ("/", "/index.html"):
-            body = (STATIC / "index.html").read_bytes()
+        if path.startswith("/static/"):
+            return self._get_static(path)
+        route = self.GET_ROUTES.get(path)
+        if route:
+            return route(self, path)
+        self._json({"error": "not found"}, 404)
+
+    def _get_index(self, path):
+        """/ · /index.html"""
+        body = (STATIC / "index.html").read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _get_static(self, path):
+        """/static/ — 화면 라이브러리·글꼴 (tools/static/vendor, 인터넷 없이도 화면이 뜨게)"""
+        f = (STATIC / path[len("/static/"):]).resolve()
+        if not f.is_file() or not f.is_relative_to(STATIC.resolve()):
+            return self._json({"error": "not found"}, 404)
+        body = f.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", STATIC_TYPES.get(f.suffix.lower(), "application/octet-stream"))
+        self.send_header("Content-Length", str(len(body)))
+        # vendor(라이브러리·글꼴)만 하루 캐시. 앱 화면 코드(css/·js/)는 고치면 바로 보이게 매번 확인
+        self.send_header("Cache-Control", "private, max-age=86400" if path.startswith("/static/vendor/") else "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _get_state(self, path):
+        """/api/state"""
+        self._json(app_state())
+
+    def _get_ping(self, path):
+        """/api/ping"""
+        self._json({"ok": True, "stale": code_version() > STARTED_VERSION})
+
+    def _get_review(self, path):
+        """/api/review"""
+        q = parse_qs(urlparse(self.path).query)
+        with srs_lock:
+            self._json({"cards": srs.due_cards(q["subject"][0] if q.get("subject") else None)})
+
+    def _get_style(self, path):
+        """/api/style"""
+        try:
+            info = style_info(safe_name(parse_qs(urlparse(self.path).query)["subject"][0]))
+            info.pop("sig", None)
+            self._json(info)
+        except (ValueError, KeyError) as exc:
+            self._json({"error": str(exc)}, 400)
+
+    def _get_ai(self, path):
+        """/api/ai — AI 설정 창: 엔진·요금제·기능별 모델·설치/로그인 상태"""
+        if parse_qs(urlparse(self.path).query).get("refresh"):
+            for e in engines.ENGINES:
+                engines.list_models(e, refresh=True)
+        self._json(engines.summary())
+
+    def _get_chats(self, path):
+        """/api/chats · /api/asks"""
+        self._json({"chats": chat_list(TALKS[path.split("/")[2]])})
+
+    def _get_weak_check(self, path):
+        """/api/weak/check — 약점 분석에 쓸 기록이 있는지 (복습 카드·질문하기·질문 창)"""
+        import studylog
+        subj = parse_qs(urlparse(self.path).query).get("subject", [""])[0]
+        self._json(studylog.counts(subj))
+
+    def _get_weak_log(self, path):
+        """/api/weak/log — /weak 요청에 붙여 보낼 공부 기록 (앱의 Claude가 스크립트를 따로 돌리지 않게)"""
+        import studylog
+        self._json({"log": studylog.render(parse_qs(urlparse(self.path).query).get("subject", [""])[0])})
+
+    def _get_chats_get(self, path):
+        """/api/chats/get · /api/asks/get"""
+        try:
+            p = chat_path(parse_qs(urlparse(self.path).query).get("id", [""])[0], TALKS[path.split("/")[2]])
+            self._json(json.loads(p.read_text(encoding="utf-8")))
+        except (ValueError, OSError) as exc:
+            self._json({"error": f"대화 기록을 열지 못했어요: {exc}"}, 404)
+
+    def _get_plan(self, path):
+        """/api/plan — 계획표: 과목의 계획(자동 체크·밀린 칸 다시 나누기 포함) + 넣을 수 있는 강의자료"""
+        try:
+            subj = safe_name(parse_qs(urlparse(self.path).query)["subject"][0])
+            self._json({"plan": plan.view(subj), "candidates": plan.candidates(subj), "future": plan.future_hint(subj)})
+        except (ValueError, KeyError) as exc:
+            self._json({"error": str(exc)}, 400)
+
+    def _get_plans_all(self, path):
+        """/api/plans/all — 계획표 달력: 모든 과목의 전체 일정"""
+        self._json({"plans": plan.calendar([p.name for p in MATERIALS.iterdir() if p.is_dir()] if MATERIALS.exists() else [])})
+
+    def _get_plans(self, path):
+        """/api/plans — 처음 화면 '오늘 할 일': 계획이 있는 과목마다 오늘 칸"""
+        self._json({"plans": plan.summary([p.name for p in MATERIALS.iterdir() if p.is_dir()] if MATERIALS.exists() else [])})
+
+    def _get_quizzes(self, path):
+        """/api/quizzes"""
+        self._json({"quizzes": quiz_list()})
+
+    def _get_reviews(self, path):
+        """/api/reviews"""
+        self._json({"reviews": review_list()})
+
+    def _get_quizzes_get(self, path):
+        """/api/quizzes/get · /api/reviews/get"""
+        try:
+            p = record_path(path.split("/")[2], parse_qs(urlparse(self.path).query).get("id", [""])[0])
+            self._json(json.loads(p.read_text(encoding="utf-8")))
+        except (ValueError, OSError) as exc:
+            self._json({"error": f"기록을 열지 못했어요: {exc}"}, 404)
+
+    def _get_studio(self, path):
+        """/api/studio"""
+        q = parse_qs(urlparse(self.path).query)
+        self._json({"docs": studio_list(q["subject"][0] if q.get("subject") else None)})
+
+    def _get_studio_doc(self, path):
+        """/api/studio/doc"""
+        try:
+            text = studio_path(parse_qs(urlparse(self.path).query)["path"][0]).read_text(encoding="utf-8")
+            self._json({"markdown": text.split("\n---\n", 1)[-1]})
+        except (ValueError, KeyError) as exc:
+            self._json({"error": str(exc)}, 404)
+
+    def _get_source(self, path):
+        """/api/source · /api/page · /api/section · /api/pageimg"""
+        q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+        try:
+            if path == "/api/pageimg":  # 답변 속 [[원본: 파일.pdf p.N]] 그림: 파일명으로 찾아서 그 쪽 이미지
+                src = find_source(q["name"], q.get("subject"))
+                if src is None or src.suffix.lower() != ".pdf":
+                    raise ValueError(f"PDF 자료가 아니에요: {q['name']}")
+                q["path"] = src.relative_to(MATERIALS).as_posix()
+            elif path == "/api/source":
+                return self._json(source_info(q["name"], q.get("subject")))
+            if path == "/api/section":
+                secs = text_sections(material_path(q["path"]))
+                if q.get("n"):
+                    n = int(q["n"])
+                else:  # 번호 없이 "3장 CDF 부분"처럼 적힌 출처 → 단어가 가장 많이 겹치는 구간
+                    n = best_section(secs, q.get("q", ""))
+                if not 1 <= n <= len(secs):
+                    raise ValueError(f"{n}번 구간이 없어요 (전체 {len(secs)}개)")
+                # Word는 제목마다 잘게 나뉘어 한 구간이 몇 줄뿐이라, 뒤 구간을 이어 붙여 맥락을 보여준다
+                more, size, i = [], len(secs[n - 1][1]), n
+                while i < len(secs) and size < 1800 and len(more) < 8:
+                    more.append({"title": secs[i][0], "text": secs[i][1]})
+                    size += len(secs[i][1])
+                    i += 1
+                return self._json({"title": secs[n - 1][0], "text": secs[n - 1][1], "more": more, "count": len(secs)})
+            body = render_page(q["path"], int(q["page"]))
             self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", "image/png")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", "private, max-age=3600")
             self.end_headers()
             self.wfile.write(body)
-        elif path.startswith("/static/"):  # 화면 라이브러리·글꼴 (tools/static/vendor, 인터넷 없이도 화면이 뜨게)
-            f = (STATIC / path[len("/static/"):]).resolve()
-            if not f.is_file() or not f.is_relative_to(STATIC.resolve()):
-                return self._json({"error": "not found"}, 404)
-            body = f.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", STATIC_TYPES.get(f.suffix.lower(), "application/octet-stream"))
-            self.send_header("Content-Length", str(len(body)))
-            # vendor(라이브러리·글꼴)만 하루 캐시. 앱 화면 코드(css/·js/)는 고치면 바로 보이게 매번 확인
-            self.send_header("Cache-Control", "private, max-age=86400" if path.startswith("/static/vendor/") else "no-cache")
-            self.end_headers()
-            self.wfile.write(body)
-        elif path == "/api/state":
-            self._json(app_state())
-        elif path == "/api/ping":
-            self._json({"ok": True, "stale": code_version() > STARTED_VERSION})
-        elif path == "/api/review":
-            q = parse_qs(urlparse(self.path).query)
-            with srs_lock:
-                self._json({"cards": srs.due_cards(q["subject"][0] if q.get("subject") else None)})
-        elif path == "/api/style":
-            try:
-                info = style_info(safe_name(parse_qs(urlparse(self.path).query)["subject"][0]))
-                info.pop("sig", None)
-                self._json(info)
-            except (ValueError, KeyError) as exc:
-                self._json({"error": str(exc)}, 400)
-        elif path == "/api/ai":  # AI 설정 창: 엔진·요금제·기능별 모델·설치/로그인 상태
-            if parse_qs(urlparse(self.path).query).get("refresh"):
-                for e in engines.ENGINES:
-                    engines.list_models(e, refresh=True)
-            self._json(engines.summary())
-        elif path in ("/api/chats", "/api/asks"):
-            self._json({"chats": chat_list(TALKS[path.split("/")[2]])})
-        elif path == "/api/weak/check":  # 약점 분석에 쓸 기록이 있는지 (복습 카드·질문하기·질문 창)
-            import studylog
-            subj = parse_qs(urlparse(self.path).query).get("subject", [""])[0]
-            self._json(studylog.counts(subj))
-        elif path == "/api/weak/log":  # /weak 요청에 붙여 보낼 공부 기록 (앱의 Claude가 스크립트를 따로 돌리지 않게)
-            import studylog
-            self._json({"log": studylog.render(parse_qs(urlparse(self.path).query).get("subject", [""])[0])})
-        elif path in ("/api/chats/get", "/api/asks/get"):
-            try:
-                p = chat_path(parse_qs(urlparse(self.path).query).get("id", [""])[0], TALKS[path.split("/")[2]])
-                self._json(json.loads(p.read_text(encoding="utf-8")))
-            except (ValueError, OSError) as exc:
-                self._json({"error": f"대화 기록을 열지 못했어요: {exc}"}, 404)
-        elif path == "/api/plan":  # 계획표: 과목의 계획(자동 체크·밀린 칸 다시 나누기 포함) + 넣을 수 있는 강의자료
-            try:
-                subj = safe_name(parse_qs(urlparse(self.path).query)["subject"][0])
-                self._json({"plan": plan.view(subj), "candidates": plan.candidates(subj), "future": plan.future_hint(subj)})
-            except (ValueError, KeyError) as exc:
-                self._json({"error": str(exc)}, 400)
-        elif path == "/api/plans/all":  # 계획표 달력: 모든 과목의 전체 일정
-            self._json({"plans": plan.calendar([p.name for p in MATERIALS.iterdir() if p.is_dir()] if MATERIALS.exists() else [])})
-        elif path == "/api/plans":  # 처음 화면 '오늘 할 일': 계획이 있는 과목마다 오늘 칸
-            self._json({"plans": plan.summary([p.name for p in MATERIALS.iterdir() if p.is_dir()] if MATERIALS.exists() else [])})
-        elif path == "/api/quizzes":
-            self._json({"quizzes": quiz_list()})
-        elif path == "/api/reviews":
-            self._json({"reviews": review_list()})
-        elif path in ("/api/quizzes/get", "/api/reviews/get"):
-            try:
-                p = record_path(path.split("/")[2], parse_qs(urlparse(self.path).query).get("id", [""])[0])
-                self._json(json.loads(p.read_text(encoding="utf-8")))
-            except (ValueError, OSError) as exc:
-                self._json({"error": f"기록을 열지 못했어요: {exc}"}, 404)
-        elif path == "/api/studio":
-            q = parse_qs(urlparse(self.path).query)
-            self._json({"docs": studio_list(q["subject"][0] if q.get("subject") else None)})
-        elif path == "/api/studio/doc":
-            try:
-                text = studio_path(parse_qs(urlparse(self.path).query)["path"][0]).read_text(encoding="utf-8")
-                self._json({"markdown": text.split("\n---\n", 1)[-1]})
-            except (ValueError, KeyError) as exc:
-                self._json({"error": str(exc)}, 404)
-        elif path in ("/api/source", "/api/page", "/api/section", "/api/pageimg"):
-            q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
-            try:
-                if path == "/api/pageimg":  # 답변 속 [[원본: 파일.pdf p.N]] 그림: 파일명으로 찾아서 그 쪽 이미지
-                    src = find_source(q["name"], q.get("subject"))
-                    if src is None or src.suffix.lower() != ".pdf":
-                        raise ValueError(f"PDF 자료가 아니에요: {q['name']}")
-                    q["path"] = src.relative_to(MATERIALS).as_posix()
-                elif path == "/api/source":
-                    return self._json(source_info(q["name"], q.get("subject")))
-                if path == "/api/section":
-                    secs = text_sections(material_path(q["path"]))
-                    if q.get("n"):
-                        n = int(q["n"])
-                    else:  # 번호 없이 "3장 CDF 부분"처럼 적힌 출처 → 단어가 가장 많이 겹치는 구간
-                        n = best_section(secs, q.get("q", ""))
-                    if not 1 <= n <= len(secs):
-                        raise ValueError(f"{n}번 구간이 없어요 (전체 {len(secs)}개)")
-                    # Word는 제목마다 잘게 나뉘어 한 구간이 몇 줄뿐이라, 뒤 구간을 이어 붙여 맥락을 보여준다
-                    more, size, i = [], len(secs[n - 1][1]), n
-                    while i < len(secs) and size < 1800 and len(more) < 8:
-                        more.append({"title": secs[i][0], "text": secs[i][1]})
-                        size += len(secs[i][1])
-                        i += 1
-                    return self._json({"title": secs[n - 1][0], "text": secs[n - 1][1], "more": more, "count": len(secs)})
-                body = render_page(q["path"], int(q["page"]))
-                self.send_response(200)
-                self.send_header("Content-Type", "image/png")
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "private, max-age=3600")
-                self.end_headers()
-                self.wfile.write(body)
-            except (ValueError, KeyError) as exc:
-                self._json({"error": str(exc)}, 404)
-        else:
-            self._json({"error": "not found"}, 404)
+        except (ValueError, KeyError) as exc:
+            self._json({"error": str(exc)}, 404)
 
     def do_POST(self):
         global last_seen
@@ -290,157 +334,232 @@ class Handler(BaseHTTPRequestHandler):
             self._body()  # 보낸 내용은 읽고 버린다 (안 읽으면 연결이 끊긴 것처럼 보일 수 있음)
             return self._json({"error": OFFLINE_MSG, "offline": True}, 503)
         try:
-            if url.path == "/api/chat":
-                return self._chat()
-            if url.path == "/api/shutdown":  # launch.pyw가 코드가 바뀐 예전 서버를 내릴 때
-                stop_claude()
-                self._json({"ok": True})
-                threading.Thread(target=self.server.shutdown, daemon=True).start()
-                return
-            if url.path == "/api/stop":  # kind: chat(질문 답변 + iClass 받기) / ask(질문 창) / quiz / studio / 없으면 전부
-                kind = (json.loads(self._body() or b"{}") or {}).get("kind")
-                stop_claude(kind)
-                if kind in (None, "chat"):
-                    stop_iclass()
-                return self._json({"ok": True})
-            if url.path == "/api/iclass/login":
-                data = json.loads(self._body())
-                r = iclass_login(str(data.get("user", "")), str(data.get("password", "")))
-                data.clear()  # 비밀번호를 메모리에 오래 두지 않는다
-                return self._json(r, 200 if r["ok"] else 401)
-            if url.path == "/api/iclass/sync":
-                return self._iclass_sync()
-            if url.path == "/api/ai":  # AI 설정 저장
-                data = json.loads(self._body())
-                engines.save(data)
-                data.clear()  # API 키를 메모리에 오래 두지 않는다
-                return self._json({"ok": True, "ai": engines.current_name()})
-            if url.path == "/api/onedrive":  # OneDrive 동기화 켜기/끄기
-                return self._json(set_onedrive(bool(json.loads(self._body() or b"{}").get("enabled"))))
-            if url.path == "/api/ai/login":  # 로그인 창(새 콘솔) 띄우기
-                engine = json.loads(self._body()).get("engine")
-                if engine not in engines.ENGINES:
-                    raise ValueError(f"알 수 없는 엔진: {engine}")
-                engines.open_login(engine)
-                return self._json({"ok": True})
-            if url.path == "/api/grade":
-                data = json.loads(self._body())
-                if data["button"] not in srs.BUTTONS:
-                    raise ValueError(f"알 수 없는 버튼: {data['button']}")
-                with srs_lock:
-                    card = srs.grade(int(data["id"]), srs.BUTTONS[data["button"]])
-                return self._json({"ok": True, "due": card["due"], "interval": card["interval"]})
-            if url.path == "/api/quiz/websolve":  # 근거 없는 문제를 학생이 고른 개수만큼 인터넷으로
-                return self._quiz_websolve()
-            if url.path == "/api/quiz/generate":
-                return self._quiz_generate()
-            if url.path == "/api/studio/generate":
-                return self._studio_generate()
-            if url.path == "/api/studio/delete":
-                recycle([studio_path(json.loads(self._body())["path"])])
-                return self._json({"ok": True})
-            if url.path == "/api/quiz/grade":
-                data = json.loads(self._body())
-                try:
-                    return self._json(grade_answer(data["question"], data["user_answer"]))
-                except ValueError as exc:
-                    return self._json({"error": f"채점 실패: {exc}"}, 502)
-            if url.path == "/api/quiz/save":
-                data = json.loads(self._body())
-                items = [{**it, "subject": data["subject"], "lapses": 1} for it in data["items"]]
-                with srs_lock:
-                    ids = srs.add_cards(items)
-                return self._json({"ok": True, "ids": ids})
-            if url.path == "/api/card/delete":
-                with srs_lock:
-                    srs.delete(int(json.loads(self._body())["id"]))
-                return self._json({"ok": True})
-            if url.path == "/api/plan/make":
-                d = json.loads(self._body())
-                return self._json({"plan": plan.make(safe_name(d["subject"]), d["exam"], d.get("files") or [],
-                                                     None, [int(x) for x in d.get("off") or []],
-                                                     d.get("future"))})
-            if url.path == "/api/plan/toggle":
-                d = json.loads(self._body())
-                return self._json({"plan": plan.toggle(safe_name(d["subject"]), int(d["id"]), bool(d.get("done")))})
-            if url.path == "/api/plan/delete":
-                plan.delete(safe_name(json.loads(self._body())["subject"]))
-                return self._json({"ok": True})
-            if url.path == "/api/subject":
-                name = safe_name(json.loads(self._body())["name"])
-                (MATERIALS / name).mkdir(parents=True, exist_ok=True)
-                return self._json({"ok": True})
-            if url.path == "/api/style/note":  # 교수님 출제 스타일 메모 저장 (빈 글이면 삭제)
-                data = json.loads(self._body())
-                for kind in ("note", "picks"):  # 보낸 것만 저장 (picks = 찝어준 문제 목록)
-                    if kind in data:
-                        save_note(safe_name(data["subject"]), data.get(kind) or "", kind)
-                return self._json({"ok": True})
-            if url.path == "/api/style/reset":  # 다음 시험 스타일 퀴즈 때 다시 분석
-                p = STYLES / f"{safe_name(json.loads(self._body())['subject'])}.json"
-                if p.exists():
-                    p.unlink()
-                return self._json({"ok": True})
-            talk = url.path.split("/")[2] if url.path.startswith(("/api/chats/", "/api/asks/")) else None
-            if talk and url.path.endswith("/save"):
-                return self._json(chat_save(json.loads(self._body()), TALKS[talk]))
-            if talk and url.path.endswith("/rename"):
-                data = json.loads(self._body())
-                p = chat_path(data["id"], TALKS[talk])
-                rec = json.loads(p.read_text(encoding="utf-8"))
-                rec["title"] = re.sub(r"\s+", " ", str(data["title"])).strip()[:80] or rec["title"]
-                p.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
-                return self._json({"ok": True, "title": rec["title"]})
-            if talk and url.path.endswith("/delete"):
-                recycle([chat_path(json.loads(self._body())["id"], TALKS[talk])])
-                return self._json({"ok": True})
-            if url.path == "/api/quizzes/save":
-                return self._json(quiz_save(json.loads(self._body())))
-            if url.path == "/api/reviews/save":
-                return self._json(review_save(json.loads(self._body())))
-            if url.path in ("/api/quizzes/rename", "/api/reviews/rename"):
-                data = json.loads(self._body())
-                p = record_path(url.path.split("/")[2], data["id"])
-                rec = json.loads(p.read_text(encoding="utf-8"))
-                rec["title"] = re.sub(r"\s+", " ", str(data["title"])).strip()[:80] or rec["title"]
-                write_record(p, rec)
-                return self._json({"ok": True, "title": rec["title"]})
-            if url.path in ("/api/quizzes/delete", "/api/reviews/delete"):
-                recycle([record_path(url.path.split("/")[2], json.loads(self._body())["id"])])
-                return self._json({"ok": True})
-            if url.path == "/api/subject/order":
-                save_order(json.loads(self._body())["order"])
-                return self._json({"ok": True})
-            if url.path == "/api/subject/summary":
-                return self._json(subject_summary(safe_name(json.loads(self._body())["name"])))
-            if url.path == "/api/subject/delete":
-                if is_busy():
-                    return self._json({"error": "다른 작업이 진행 중이에요. 끝난 뒤에 지워주세요."}, 409)
-                return self._json(subject_delete(safe_name(json.loads(self._body())["name"])))
-            if url.path == "/api/open-file":
-                os.startfile(material_path(parse_qs(url.query)["path"][0]))
-                return self._json({"ok": True})
-            if url.path == "/api/open":
-                q = parse_qs(url.query)
-                target = MATERIALS / safe_name(q["subject"][0]) if q.get("subject") else MATERIALS
-                target.mkdir(parents=True, exist_ok=True)
-                os.startfile(target)
-                return self._json({"ok": True})
-            if url.path == "/api/upload":
-                q = parse_qs(url.query)
-                subject = safe_name(q["subject"][0])
-                fname = safe_name(Path(unquote(q["name"][0])).name)
-                if Path(fname).suffix.lower() not in ALLOWED_EXT:
-                    return self._json({"error": f"{fname}: PDF·PPTX·DOCX만 넣을 수 있어요 (.ppt/.hwp는 PDF로 저장해서 넣어주세요)"}, 400)
-                dest = MATERIALS / subject / fname
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(self._body())
-                with sync_lock:  # 백그라운드 맞추기와 동시에 같은 파일을 추출하지 않게
-                    log = run_tool("extract.py", subject)
-                return self._json({"ok": True, "log": log})
+            route = self.POST_ROUTES.get(url.path)
+            if route:
+                return route(self, url)
         except (ValueError, KeyError, json.JSONDecodeError) as exc:
             return self._json({"error": str(exc)}, 400)
         self._json({"error": "not found"}, 404)
+
+    def _post_chat(self, url):
+        """/api/chat"""
+        return self._chat()
+
+    def _post_shutdown(self, url):
+        """/api/shutdown — launch.pyw가 코드가 바뀐 예전 서버를 내릴 때"""
+        stop_claude()
+        self._json({"ok": True})
+        threading.Thread(target=self.server.shutdown, daemon=True).start()
+        return
+
+    def _post_stop(self, url):
+        """/api/stop — kind: chat(질문 답변 + iClass 받기) / ask(질문 창) / quiz / studio / 없으면 전부"""
+        kind = (json.loads(self._body() or b"{}") or {}).get("kind")
+        stop_claude(kind)
+        if kind in (None, "chat"):
+            stop_iclass()
+        return self._json({"ok": True})
+
+    def _post_iclass_login(self, url):
+        """/api/iclass/login"""
+        data = json.loads(self._body())
+        r = iclass_login(str(data.get("user", "")), str(data.get("password", "")))
+        data.clear()  # 비밀번호를 메모리에 오래 두지 않는다
+        return self._json(r, 200 if r["ok"] else 401)
+
+    def _post_iclass_sync(self, url):
+        """/api/iclass/sync"""
+        return self._iclass_sync()
+
+    def _post_ai(self, url):
+        """/api/ai — AI 설정 저장"""
+        data = json.loads(self._body())
+        engines.save(data)
+        data.clear()  # API 키를 메모리에 오래 두지 않는다
+        return self._json({"ok": True, "ai": engines.current_name()})
+
+    def _post_onedrive(self, url):
+        """/api/onedrive — OneDrive 동기화 켜기/끄기"""
+        return self._json(set_onedrive(bool(json.loads(self._body() or b"{}").get("enabled"))))
+
+    def _post_ai_login(self, url):
+        """/api/ai/login — 로그인 창(새 콘솔) 띄우기"""
+        engine = json.loads(self._body()).get("engine")
+        if engine not in engines.ENGINES:
+            raise ValueError(f"알 수 없는 엔진: {engine}")
+        engines.open_login(engine)
+        return self._json({"ok": True})
+
+    def _post_grade(self, url):
+        """/api/grade"""
+        data = json.loads(self._body())
+        if data["button"] not in srs.BUTTONS:
+            raise ValueError(f"알 수 없는 버튼: {data['button']}")
+        with srs_lock:
+            card = srs.grade(int(data["id"]), srs.BUTTONS[data["button"]])
+        return self._json({"ok": True, "due": card["due"], "interval": card["interval"]})
+
+    def _post_quiz_websolve(self, url):
+        """/api/quiz/websolve — 근거 없는 문제를 학생이 고른 개수만큼 인터넷으로"""
+        return self._quiz_websolve()
+
+    def _post_quiz_generate(self, url):
+        """/api/quiz/generate"""
+        return self._quiz_generate()
+
+    def _post_studio_generate(self, url):
+        """/api/studio/generate"""
+        return self._studio_generate()
+
+    def _post_studio_delete(self, url):
+        """/api/studio/delete"""
+        recycle([studio_path(json.loads(self._body())["path"])])
+        return self._json({"ok": True})
+
+    def _post_quiz_grade(self, url):
+        """/api/quiz/grade"""
+        data = json.loads(self._body())
+        try:
+            return self._json(grade_answer(data["question"], data["user_answer"]))
+        except ValueError as exc:
+            return self._json({"error": f"채점 실패: {exc}"}, 502)
+
+    def _post_quiz_save(self, url):
+        """/api/quiz/save"""
+        data = json.loads(self._body())
+        items = [{**it, "subject": data["subject"], "lapses": 1} for it in data["items"]]
+        with srs_lock:
+            ids = srs.add_cards(items)
+        return self._json({"ok": True, "ids": ids})
+
+    def _post_card_delete(self, url):
+        """/api/card/delete"""
+        with srs_lock:
+            srs.delete(int(json.loads(self._body())["id"]))
+        return self._json({"ok": True})
+
+    def _post_plan_make(self, url):
+        """/api/plan/make"""
+        d = json.loads(self._body())
+        return self._json({"plan": plan.make(safe_name(d["subject"]), d["exam"], d.get("files") or [],
+                                             None, [int(x) for x in d.get("off") or []],
+                                             d.get("future"))})
+
+    def _post_plan_toggle(self, url):
+        """/api/plan/toggle"""
+        d = json.loads(self._body())
+        return self._json({"plan": plan.toggle(safe_name(d["subject"]), int(d["id"]), bool(d.get("done")))})
+
+    def _post_plan_delete(self, url):
+        """/api/plan/delete"""
+        plan.delete(safe_name(json.loads(self._body())["subject"]))
+        return self._json({"ok": True})
+
+    def _post_subject(self, url):
+        """/api/subject"""
+        name = safe_name(json.loads(self._body())["name"])
+        (MATERIALS / name).mkdir(parents=True, exist_ok=True)
+        return self._json({"ok": True})
+
+    def _post_style_note(self, url):
+        """/api/style/note — 교수님 출제 스타일 메모 저장 (빈 글이면 삭제)"""
+        data = json.loads(self._body())
+        for kind in ("note", "picks"):  # 보낸 것만 저장 (picks = 찝어준 문제 목록)
+            if kind in data:
+                save_note(safe_name(data["subject"]), data.get(kind) or "", kind)
+        return self._json({"ok": True})
+
+    def _post_style_reset(self, url):
+        """/api/style/reset — 다음 시험 스타일 퀴즈 때 다시 분석"""
+        p = STYLES / f"{safe_name(json.loads(self._body())['subject'])}.json"
+        if p.exists():
+            p.unlink()
+        return self._json({"ok": True})
+
+    def _post_talk_save(self, url):
+        """/api/chats/save · /api/asks/save"""
+        talk = url.path.split("/")[2]  # chats(질문하기) 또는 asks(질문 창)
+        return self._json(chat_save(json.loads(self._body()), TALKS[talk]))
+
+    def _post_talk_rename(self, url):
+        """/api/chats/rename · /api/asks/rename"""
+        talk = url.path.split("/")[2]  # chats(질문하기) 또는 asks(질문 창)
+        data = json.loads(self._body())
+        p = chat_path(data["id"], TALKS[talk])
+        rec = json.loads(p.read_text(encoding="utf-8"))
+        rec["title"] = re.sub(r"\s+", " ", str(data["title"])).strip()[:80] or rec["title"]
+        p.write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+        return self._json({"ok": True, "title": rec["title"]})
+
+    def _post_talk_delete(self, url):
+        """/api/chats/delete · /api/asks/delete"""
+        talk = url.path.split("/")[2]  # chats(질문하기) 또는 asks(질문 창)
+        recycle([chat_path(json.loads(self._body())["id"], TALKS[talk])])
+        return self._json({"ok": True})
+
+    def _post_quizzes_save(self, url):
+        """/api/quizzes/save"""
+        return self._json(quiz_save(json.loads(self._body())))
+
+    def _post_reviews_save(self, url):
+        """/api/reviews/save"""
+        return self._json(review_save(json.loads(self._body())))
+
+    def _post_quizzes_rename(self, url):
+        """/api/quizzes/rename · /api/reviews/rename"""
+        data = json.loads(self._body())
+        p = record_path(url.path.split("/")[2], data["id"])
+        rec = json.loads(p.read_text(encoding="utf-8"))
+        rec["title"] = re.sub(r"\s+", " ", str(data["title"])).strip()[:80] or rec["title"]
+        write_record(p, rec)
+        return self._json({"ok": True, "title": rec["title"]})
+
+    def _post_quizzes_delete(self, url):
+        """/api/quizzes/delete · /api/reviews/delete"""
+        recycle([record_path(url.path.split("/")[2], json.loads(self._body())["id"])])
+        return self._json({"ok": True})
+
+    def _post_subject_order(self, url):
+        """/api/subject/order"""
+        save_order(json.loads(self._body())["order"])
+        return self._json({"ok": True})
+
+    def _post_subject_summary(self, url):
+        """/api/subject/summary"""
+        return self._json(subject_summary(safe_name(json.loads(self._body())["name"])))
+
+    def _post_subject_delete(self, url):
+        """/api/subject/delete"""
+        if is_busy():
+            return self._json({"error": "다른 작업이 진행 중이에요. 끝난 뒤에 지워주세요."}, 409)
+        return self._json(subject_delete(safe_name(json.loads(self._body())["name"])))
+
+    def _post_open_file(self, url):
+        """/api/open-file"""
+        os.startfile(material_path(parse_qs(url.query)["path"][0]))
+        return self._json({"ok": True})
+
+    def _post_open(self, url):
+        """/api/open"""
+        q = parse_qs(url.query)
+        target = MATERIALS / safe_name(q["subject"][0]) if q.get("subject") else MATERIALS
+        target.mkdir(parents=True, exist_ok=True)
+        os.startfile(target)
+        return self._json({"ok": True})
+
+    def _post_upload(self, url):
+        """/api/upload"""
+        q = parse_qs(url.query)
+        subject = safe_name(q["subject"][0])
+        fname = safe_name(Path(unquote(q["name"][0])).name)
+        if Path(fname).suffix.lower() not in ALLOWED_EXT:
+            return self._json({"error": f"{fname}: PDF·PPTX·DOCX만 넣을 수 있어요 (.ppt/.hwp는 PDF로 저장해서 넣어주세요)"}, 400)
+        dest = MATERIALS / subject / fname
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(self._body())
+        with sync_lock:  # 백그라운드 맞추기와 동시에 같은 파일을 추출하지 않게
+            log = run_tool("extract.py", subject)
+        return self._json({"ok": True, "log": log})
 
     def _stream_start(self, slot: str) -> bool:
         if is_busy(slot):
@@ -732,6 +851,80 @@ class Handler(BaseHTTPRequestHandler):
             send({"type": "error", "message": f"AI 실행 실패: {exc}"})
             send({"type": "done", "session_id": session_id})
         self.close_connection = True
+
+    # ── 경로 표: 주소 → 처리 메서드 (여러 주소가 한 메서드를 쓰면 path·url로 구분). /static/ 은 do_GET이 먼저 본다 ──
+    GET_ROUTES = {
+        "/": _get_index,
+        "/index.html": _get_index,
+        "/api/state": _get_state,
+        "/api/ping": _get_ping,
+        "/api/review": _get_review,
+        "/api/style": _get_style,
+        "/api/ai": _get_ai,
+        "/api/chats": _get_chats,
+        "/api/asks": _get_chats,
+        "/api/weak/check": _get_weak_check,
+        "/api/weak/log": _get_weak_log,
+        "/api/chats/get": _get_chats_get,
+        "/api/asks/get": _get_chats_get,
+        "/api/plan": _get_plan,
+        "/api/plans/all": _get_plans_all,
+        "/api/plans": _get_plans,
+        "/api/quizzes": _get_quizzes,
+        "/api/reviews": _get_reviews,
+        "/api/quizzes/get": _get_quizzes_get,
+        "/api/reviews/get": _get_quizzes_get,
+        "/api/studio": _get_studio,
+        "/api/studio/doc": _get_studio_doc,
+        "/api/source": _get_source,
+        "/api/page": _get_source,
+        "/api/section": _get_source,
+        "/api/pageimg": _get_source,
+    }
+
+    # POST: 없는 주소는 404, 처리 중 ValueError·KeyError·JSON 오류는 400
+    POST_ROUTES = {
+        "/api/chat": _post_chat,
+        "/api/shutdown": _post_shutdown,
+        "/api/stop": _post_stop,
+        "/api/iclass/login": _post_iclass_login,
+        "/api/iclass/sync": _post_iclass_sync,
+        "/api/ai": _post_ai,
+        "/api/onedrive": _post_onedrive,
+        "/api/ai/login": _post_ai_login,
+        "/api/grade": _post_grade,
+        "/api/quiz/websolve": _post_quiz_websolve,
+        "/api/quiz/generate": _post_quiz_generate,
+        "/api/studio/generate": _post_studio_generate,
+        "/api/studio/delete": _post_studio_delete,
+        "/api/quiz/grade": _post_quiz_grade,
+        "/api/quiz/save": _post_quiz_save,
+        "/api/card/delete": _post_card_delete,
+        "/api/plan/make": _post_plan_make,
+        "/api/plan/toggle": _post_plan_toggle,
+        "/api/plan/delete": _post_plan_delete,
+        "/api/subject": _post_subject,
+        "/api/style/note": _post_style_note,
+        "/api/style/reset": _post_style_reset,
+        "/api/chats/save": _post_talk_save,
+        "/api/asks/save": _post_talk_save,
+        "/api/chats/rename": _post_talk_rename,
+        "/api/asks/rename": _post_talk_rename,
+        "/api/chats/delete": _post_talk_delete,
+        "/api/asks/delete": _post_talk_delete,
+        "/api/quizzes/save": _post_quizzes_save,
+        "/api/reviews/save": _post_reviews_save,
+        "/api/quizzes/rename": _post_quizzes_rename,
+        "/api/reviews/rename": _post_quizzes_rename,
+        "/api/quizzes/delete": _post_quizzes_delete,
+        "/api/reviews/delete": _post_quizzes_delete,
+        "/api/subject/order": _post_subject_order,
+        "/api/subject/summary": _post_subject_summary,
+        "/api/subject/delete": _post_subject_delete,
+        "/api/open-file": _post_open_file,
+        "/api/open": _post_open,
+        "/api/upload": _post_upload,
+    }
 
 
 def idle_watchdog(server: ThreadingHTTPServer) -> None:
