@@ -7,6 +7,8 @@
 - 마지막으로 맞춘 상태(local/onedrive_sync.json)와 비교해서 어느 쪽에서 바뀌었는지 판단한다 (3방향).
   한쪽만 바뀌었으면 그쪽을 다른 쪽에 반영(새 파일·수정·삭제 모두).
 - 양쪽 다 바뀌었으면 수정 시각이 늦은 쪽을 남기고, 진 쪽은 local/sync_backup/<시각>/ 에 보관한다.
+  시험 계획표(data/plans/*.json)는 앱을 켤 때마다 다시 나눠 저장돼서 늘 양쪽이 바뀌므로,
+  남긴 쪽에 진 쪽에서 체크한 칸을 합친다 (plan.merge_done).
 - 다른 컴퓨터에서 지워져서 이 컴퓨터에서 지우는 파일도 local/sync_backup/ 으로 옮겨 둔다.
 - 예전 방식(폴더가 OneDrive로 가는 정션)이면 정션을 풀고 OneDrive 내용을 로컬로 복사한다 (OneDrive 쪽은 그대로).
 - cache/hd, cache/pages (원본 쪽 이미지)는 다시 만들 수 있어서 동기화하지 않는다.
@@ -14,7 +16,8 @@
   그 폴더를 OneDrive에 만들어 두면 다음 동기화 때 이 컴퓨터 자료가 전부 올라간다.
 - 동기화 켜기/끄기는 컴퓨터마다 따로 (local/sync_settings.json, 앱 사이드바의 「OneDrive 동기화」).
   꺼져 있으면 아무것도 주고받지 않는다.
-  켜져 있으면 컴퓨터의 OneDrive 프로그램이 꺼져 있을 때 같이 켠다 (그래야 클라우드와 실제로 주고받음). 아직 고른 적이 없으면 OneDrive 폴더가 있을 때 켜진 것으로 본다.
+  켜져 있으면 컴퓨터의 OneDrive 프로그램이 꺼져 있을 때 같이 켠다 (그래야 클라우드와 실제로 주고받음).
+  막 켰으면 OneDrive가 다른 컴퓨터 변경을 클라우드에서 받을 때까지 기다린 뒤 맞춘다 (wait_for_remote). 아직 고른 적이 없으면 OneDrive 폴더가 있을 때 켜진 것으로 본다.
     python tools/onedrive_sync.py on | off | status
 """
 from __future__ import annotations
@@ -94,27 +97,46 @@ def client_running() -> bool:
         return True  # 확인을 못 하면 괜히 또 띄우지 않는다
 
 
-def ensure_client(log) -> None:
-    """동기화가 켜져 있으면 컴퓨터의 OneDrive 프로그램도 켜 둔다.
+def ensure_client(log) -> bool:
+    """동기화가 켜져 있으면 컴퓨터의 OneDrive 프로그램도 켜 둔다. 이번에 켰으면 True.
     이 스크립트는 'OneDrive 폴더'와 맞출 뿐이라, 프로그램이 꺼져 있으면 클라우드(다른 컴퓨터)와 실제로 주고받지 않는다."""
     global client_note
     client_note = ""
     if sys.platform != "win32" or client_running():
-        return
+        return False
     exe = client_exe()
     if not exe:
         client_note = "이 컴퓨터에 OneDrive 프로그램이 없어서 켜지 못했어요 (OneDrive 폴더와만 맞춰요)"
         log(client_note)
-        return
+        return False
     import subprocess
     try:
         subprocess.Popen([str(exe), "/background"], close_fds=True,
                          creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
         client_note = "꺼져 있던 OneDrive 프로그램을 켰어요"
         log(client_note)
+        return True
     except OSError as exc:
         client_note = f"OneDrive 프로그램을 켜지 못했어요: {exc}"
         log(client_note)
+        return False
+
+
+def wait_for_remote(log, least: float = 15, quiet: float = 6, most: float = 60) -> None:
+    """막 켠 OneDrive가 다른 컴퓨터의 변경을 클라우드에서 받을 시간을 준다.
+    안 기다리면 받기 전의 OneDrive 폴더와 맞춰서 '받을 것 없음'으로 끝나고, 그 사이 앱이 고친 파일과 나중에 충돌한다.
+    받는 동안은 폴더가 계속 바뀌므로 최소 least초 뒤 quiet초 동안 그대로면(길어도 most초) 넘어간다."""
+    start = still = time.monotonic()
+    last = scan(REMOTE)
+    while True:
+        time.sleep(2)
+        now = time.monotonic()
+        cur = scan(REMOTE)
+        if cur != last:
+            last, still = cur, now
+        if now - start >= most or (now - start >= least and now - still >= quiet):
+            break
+    log(f"막 켠 OneDrive가 클라우드에서 받을 때까지 {round(now - start)}초 기다렸어요")
 
 
 def skip_file(name: str) -> bool:
@@ -203,6 +225,43 @@ class Sync:
             else:
                 p.unlink()  # OneDrive에서 지운 파일은 OneDrive 휴지통에서 되살릴 수 있다
 
+    def conflict(self, rel: str, l: Stat, r: Stat) -> Stat:
+        """양쪽 다 고친 파일: 늦게 고친 쪽을 남기고 진 쪽은 보관 (계획표는 진 쪽 체크를 합침)"""
+        self.counts["충돌"] += 1
+        if l[1] >= r[1]:
+            self.backup(rel, REMOTE / rel, move=False)
+            res = copy(ROOT / rel, REMOTE / rel)
+            self.log(f"[충돌] {rel}: 이 컴퓨터 것을 남김 (OneDrive 것은 sync_backup/{self.stamp})")
+        else:
+            self.backup(rel, ROOT / rel, move=False)
+            res = self.receive(rel)
+            self.log(f"[충돌] {rel}: OneDrive 것을 남김 (이 컴퓨터 것은 sync_backup/{self.stamp})")
+        return self.merge_plan(rel) or res
+
+    def merge_plan(self, rel: str) -> Stat | None:
+        """충돌한 계획표: 남긴 쪽(이제 양쪽이 같음)에 진 쪽(백업)에서 체크한 칸을 합쳐 양쪽에 다시 쓴다.
+        합친 게 없거나 계획표가 아니면 None."""
+        if not (rel.startswith("data/plans/") and rel.endswith(".json")):
+            return None
+        import plan
+        try:
+            keep = json.loads((ROOT / rel).read_text(encoding="utf-8"))
+            lost = json.loads((BACKUP / self.stamp / rel).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        try:
+            n = plan.merge_done(keep, lost)
+        except (KeyError, TypeError, AttributeError) as exc:  # 모양이 다른 계획 파일 → 합치지 않고 늦은 쪽만 남김
+            self.log(f"[합침 못 함] {rel}: {exc!r}")
+            return None
+        if not n:
+            return None
+        tmp = (ROOT / rel).with_name(TMP_PREFIX + Path(rel).name)
+        tmp.write_text(json.dumps(keep, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, ROOT / rel)
+        self.log(f"[합침] {rel}: 다른 쪽에서 체크한 {n}칸을 합쳤어요")
+        return copy(ROOT / rel, REMOTE / rel)
+
     def run(self) -> int:
         try:
             saved = json.loads(STATE.read_text(encoding="utf-8"))
@@ -240,16 +299,8 @@ class Sync:
                     res = copy(ROOT / rel, REMOTE / rel); self.counts["올림"] += 1
                 elif DIR in (l, r):
                     self.log(f"[건너뜀] 한쪽은 폴더, 한쪽은 파일: {rel}"); res = b
-                else:  # 양쪽 다 고침 → 늦게 고친 쪽을 남기고 진 쪽은 보관
-                    self.counts["충돌"] += 1
-                    if l[1] >= r[1]:
-                        self.backup(rel, REMOTE / rel, move=False)
-                        res = copy(ROOT / rel, REMOTE / rel)
-                        self.log(f"[충돌] {rel}: 이 컴퓨터 것을 남김 (OneDrive 것은 sync_backup/{self.stamp})")
-                    else:
-                        self.backup(rel, ROOT / rel, move=False)
-                        res = self.receive(rel)
-                        self.log(f"[충돌] {rel}: OneDrive 것을 남김 (이 컴퓨터 것은 sync_backup/{self.stamp})")
+                else:  # 양쪽 다 고침
+                    res = self.conflict(rel, l, r)
             except OSError as exc:  # 열려 있거나 OneDrive가 잡고 있는 파일 → 다음에 다시
                 self.counts["실패"] += 1
                 self.log(f"[실패] {rel}: {exc}")
@@ -292,29 +343,32 @@ def migrate(log) -> None:
         log(f"{top}: OneDrive 정션 → 로컬 폴더로 바꿈")
 
 
-def main() -> int:
+def log(msg: str) -> None:
+    global last_message
+    last_message = msg
     LOG.parent.mkdir(parents=True, exist_ok=True)
     out = sys.stdout
-
-    def log(msg: str) -> None:
-        global last_message
-        last_message = msg
-        line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}"
-        if out:
-            try:
-                print(msg, file=out)
-            except Exception:
-                pass
-        with LOG.open("a", encoding="utf-8") as f:
-            f.write(line + "\n")
-
     if out:
         try:
             out.reconfigure(encoding="utf-8")
+            print(msg, file=out)
         except Exception:
             pass
-    if enabled():
-        ensure_client(log)  # 스위치를 켤 때·앱을 켜고 끌 때마다: 컴퓨터의 OneDrive 프로그램도 켜져 있게
+    with LOG.open("a", encoding="utf-8") as f:
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+
+
+def wake() -> str:
+    """동기화가 켜져 있으면 OneDrive 프로그램을 켜고, 막 켰으면 클라우드에서 받을 때까지 기다린다.
+    앱 사이드바 스위치는 이걸 잠금(복습 카드 저장) 밖에서 먼저 불러, 기다리는 동안 카드 저장이 막히지 않게 한다.
+    돌려주는 값: 켰거나 못 켰을 때 한 줄 (없으면 빈 문자열)"""
+    if enabled() and ensure_client(log) and REMOTE.is_dir():
+        wait_for_remote(log)
+    return client_note
+
+
+def main() -> int:
+    started = enabled() and ensure_client(log)  # 스위치를 켤 때·앱을 켜고 끌 때마다: OneDrive 프로그램도 켜져 있게
     if not REMOTE.is_dir():
         # 처음 쓰는 사람·OneDrive를 안 쓰는 컴퓨터: 이 컴퓨터에만 저장하고 그대로 쓴다.
         # 나중에 OneDrive에 '학습 튜터 자료' 폴더를 만들면 다음 동기화부터 거기로 올라간다.
@@ -327,6 +381,8 @@ def main() -> int:
     if not enabled():
         log("OneDrive 동기화가 꺼져 있어서 이 컴퓨터에만 저장해요 (앱 사이드바 「OneDrive 동기화」로 켜기)")
         return 0
+    if started:
+        wait_for_remote(log)
     return Sync(log).run()
 
 

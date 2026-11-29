@@ -15,6 +15,7 @@
 
     python tools/plan.py show <과목>        # 계획 (오늘 할 일·밀린 칸 다시 나누기 포함) JSON
     python tools/plan.py candidates <과목>  # 계획에 넣을 수 있는 강의자료와 가중치 JSON
+    python tools/plan.py merge <과목> <다른 계획.json>  # 다른 계획(동기화 백업 등)에서 체크한 칸을 합침
 """
 from __future__ import annotations
 
@@ -417,6 +418,51 @@ def mark(t: dict, done: bool) -> None:
         t.pop("doneOn", None)
 
 
+def task_key(t: dict) -> tuple:
+    """두 컴퓨터의 같은 계획에서 '같은 칸'을 찾는 열쇠 (id는 자료가 올라오면 새로 매겨질 수 있어서 안 씀)"""
+    return tuple(t.get(k) for k in ("kind", "file", "range", "num", "part", "quiz", "label"))
+
+
+def merge_done(keep: dict, other: dict) -> int:
+    """다른 컴퓨터에서 체크한 칸을 keep에도 체크한다 (어느 쪽에서든 한 칸은 한 걸로). 바꾼 칸 수.
+    계획을 새로 만들었으면(created가 다르면) 다른 계획이라 합치지 않는다.
+    같은 열쇠의 칸이 여럿이면(복습 칸 등) 나온 순서대로 짝짓는다."""
+    if keep.get("subject") != other.get("subject") or keep.get("created") != other.get("created"):
+        return 0
+    slots: dict[tuple, list[dict]] = {}
+    for t in keep.get("tasks", []):
+        slots.setdefault(task_key(t), []).append(t)
+    seen: dict[tuple, int] = {}
+    n = 0
+    for o in other.get("tasks", []):
+        k = task_key(o)
+        i = seen.get(k, 0)
+        seen[k] = i + 1
+        mine = slots.get(k, [])
+        if not o.get("done") or i >= len(mine) or mine[i].get("done"):
+            continue
+        t = mine[i]
+        t["done"], t["auto"] = True, o.get("auto", False)
+        for f in ("doneOn", "early"):
+            if f in o:
+                t[f] = o[f]
+        if o.get("early") and o.get("date"):
+            t["date"] = o["date"]
+        n += 1
+    return n
+
+
+def merge_file(subject: str, other_path: Path) -> int:
+    """저장된 계획에 다른 계획 파일(동기화 백업 등)의 체크를 합쳐 저장한다. 합친 칸 수."""
+    plan = load(subject)
+    if not plan:
+        raise ValueError("계획이 없어요")
+    n = merge_done(plan, read_json(other_path, {}))
+    if n:
+        save(plan)
+    return n
+
+
 def auto_marks(plan: dict) -> bool:
     """앱에서 한 일로 칸 채우기. 계획을 만든 뒤에 한 것만 센다"""
     subject, since = plan["subject"], plan["created"]
@@ -628,10 +674,13 @@ def calendar(subjects: list[str]) -> list[dict]:
 
 
 def main() -> None:
-    if len(sys.argv) < 3 or sys.argv[1] not in ("show", "candidates"):
+    if len(sys.argv) < 3 or sys.argv[1] not in ("show", "candidates", "merge") or (sys.argv[1] == "merge" and len(sys.argv) < 4):
         print(__doc__)
         sys.exit(1)
     sys.stdout.reconfigure(encoding="utf-8")
+    if sys.argv[1] == "merge":
+        print(f"{sys.argv[2]}: 다른 계획에서 체크 {merge_file(sys.argv[2], Path(sys.argv[3]))}칸을 합쳤어요")
+        return
     res = view(sys.argv[2]) if sys.argv[1] == "show" else {"files": candidates(sys.argv[2]), "future": future_hint(sys.argv[2])}
     print(json.dumps(res, ensure_ascii=False, indent=1))
 

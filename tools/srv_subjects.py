@@ -90,11 +90,13 @@ def set_onedrive(on: bool) -> dict:
     onedrive_sync.set_enabled(on)
     if not on:
         return {"ok": True, "onedrive": False, "message": "동기화를 껐어요. 이제 이 컴퓨터에만 저장해요."}
-    with onedrive_lock, srs_lock:  # 맞추는 동안 복습 카드를 쓰지 않게
-        code = onedrive_sync.main()
+    with onedrive_lock:
+        note = onedrive_sync.wake()  # OneDrive를 막 켰으면 받을 때까지 기다림 (15~60초, 카드 저장은 막지 않음)
+        with srs_lock:  # 맞추는 동안 복습 카드를 쓰지 않게
+            code = onedrive_sync.main()
     msg = onedrive_sync.last_message
-    if onedrive_sync.client_note and onedrive_sync.client_note != msg:
-        msg = f"{onedrive_sync.client_note}. {msg}"
+    if note and note != msg:
+        msg = f"{note}. {msg}"
     if code:
         msg += " (일부 파일은 다음 동기화 때 다시 시도해요)"
     return {"ok": True, "onedrive": True, "message": msg}
