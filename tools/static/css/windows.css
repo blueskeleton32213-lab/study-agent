@@ -25,7 +25,7 @@ dialog input:focus, dialog select:focus, #stDlg textarea:focus { outline: 0; bor
 .dlg-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
 /* AI 설정 */
 .nav-item .ai-name { margin-left: auto; font-size: 11.5px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96px; }
-body.side-collapsed .nav-item .ai-name { display: none; }
+body.side-collapsed:not(.side-peek) .nav-item .ai-name { display: none; }
 /* OneDrive 동기화 스위치 */
 .nav-item .sw { margin-left: auto; flex: none; width: 28px; height: 16px; border-radius: 99px; background: var(--rule-strong); position: relative; transition: background .15s; }
 .nav-item .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .15s; }
@@ -33,7 +33,7 @@ body.side-collapsed .nav-item .ai-name { display: none; }
 #syncBtn[aria-pressed="true"] .sw::after { transform: translateX(12px); }
 #syncBtn[aria-pressed="false"] svg { opacity: .5; }
 #syncBtn:disabled { cursor: progress; }
-body.side-collapsed .nav-item .sw { display: none; }
+body.side-collapsed:not(.side-peek) .nav-item .sw { display: none; }
 .ai-status { margin-top: 10px; padding: 10px 12px; border-radius: 9px; background: var(--sunk); font-size: 13px; line-height: 1.55; color: var(--ink-2); }
 .ai-status .ok { color: var(--green); font-weight: 600; }
 .ai-status .no { color: var(--red); font-weight: 600; }
@@ -207,20 +207,23 @@ main.planning #chat, main.planning .composer { display: none; }
 .chat-row .when .sc { font-weight: 700; color: var(--ink); }
 .chat-row .when .go { color: var(--hl); font-weight: 600; }
 
-/* 사이드바 접기 */
+/* 사이드바 접기 (.side-peek: 접힌 채 마우스를 올리면 잠깐 펼쳐서 본문 위에 띄움) */
 #side { transition: width .18s ease; overflow: hidden; }
 .brand-name { white-space: nowrap; }
 @media (min-width: 761px) {
-  body.side-collapsed #side { width: 64px; }
-  body.side-collapsed .brand { flex-direction: column; gap: 6px; padding: 16px 0 12px; }
-  body.side-collapsed .brand-name, body.side-collapsed .nav-item .lbl,
-  body.side-collapsed .side-label, body.side-collapsed #subjects, body.side-collapsed .side-foot { display: none; }
-  body.side-collapsed #themeBtn { margin-left: 0 !important; }
-  body.side-collapsed .nav { padding: 0 10px 12px; }
-  body.side-collapsed .nav-item { justify-content: center; padding: 0; position: relative; }
-  body.side-collapsed .nav-item .count { position: absolute; top: 6px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--hl); font-size: 0; box-shadow: 0 0 8px var(--hl); }
-  body.side-collapsed .nav-item .count:empty { display: none; }
-  body.side-collapsed .nav-item.on::before { left: -10px; }
+  body.side-collapsed:not(.side-peek) #side { width: 64px; }
+  body.side-collapsed:not(.side-peek) .brand { flex-direction: column; gap: 6px; padding: 16px 0 12px; }
+  body.side-collapsed:not(.side-peek) .brand-name, body.side-collapsed:not(.side-peek) .nav-item .lbl,
+  body.side-collapsed:not(.side-peek) .side-label, body.side-collapsed:not(.side-peek) #subjects, body.side-collapsed:not(.side-peek) .side-foot { display: none; }
+  body.side-collapsed:not(.side-peek) #themeBtn { margin-left: 0 !important; }
+  body.side-collapsed:not(.side-peek) .nav { padding: 0 10px 12px; }
+  body.side-collapsed:not(.side-peek) .nav-item { justify-content: center; padding: 0; position: relative; }
+  body.side-collapsed:not(.side-peek) .nav-item .count { position: absolute; top: 6px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--hl); font-size: 0; box-shadow: 0 0 8px var(--hl); }
+  body.side-collapsed:not(.side-peek) .nav-item .count:empty { display: none; }
+  body.side-collapsed:not(.side-peek) .nav-item.on::before { left: -10px; }
+  /* 펼쳐 보기: 본문 자리는 64px 그대로 두고(밀리지 않게) 사이드바만 본문 위로 띄운다 */
+  body.side-collapsed.side-peek { padding-left: 64px; }
+  body.side-collapsed.side-peek #side { position: fixed; left: 0; top: 0; bottom: 0; z-index: 8; box-shadow: var(--float); }
 }
 @media (max-width: 760px) { #sideBtn { display: none; } }
 

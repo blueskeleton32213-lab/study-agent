@@ -112,12 +112,22 @@ async function moveSubject(moving, target, before) {
 /* ── 사이드바 접기 (아이콘만 남는 얇은 막대) ── */
 function applySide(collapsed) {
   document.body.classList.toggle("side-collapsed", collapsed); store.set("sideCollapsed", collapsed);
+  clearTimeout(peekTimer); document.body.classList.remove("side-peek");  // 버튼·Ctrl+B로 고정하면 펼쳐 보기는 끝
   const b = $("#sideBtn");
   b.innerHTML = icon("panel");
   b.title = collapsed ? "사이드바 펴기 (Ctrl+B)" : "사이드바 접기 (Ctrl+B)";
   b.setAttribute("aria-label", b.title); b.setAttribute("aria-expanded", !collapsed);
 }
 $("#sideBtn").onclick = () => applySide(!document.body.classList.contains("side-collapsed"));
+// 접힌 사이드바에 마우스를 올리면 잠깐 펼쳐 보이고(본문 위에 띄움), 벗어나면 다시 접는다.
+// 스쳐 지나갈 때 깜빡이지 않게 조금 머문 뒤에 펼치고, 잠깐 벗어났다 돌아와도 닫히지 않게 조금 기다렸다 접는다
+let peekTimer = null;
+function setPeek(on, delay) {
+  clearTimeout(peekTimer);
+  peekTimer = setTimeout(() => document.body.classList.toggle("side-peek", on && document.body.classList.contains("side-collapsed")), delay);
+}
+$("#side").addEventListener("pointerenter", e => { if (e.pointerType === "mouse" && innerWidth > 760) setPeek(true, 180); });
+$("#side").addEventListener("pointerleave", e => { if (e.pointerType === "mouse") setPeek(false, 250); });
 document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") { e.preventDefault(); $("#sideBtn").click(); }
 });
