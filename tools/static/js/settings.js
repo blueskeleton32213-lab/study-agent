@@ -239,7 +239,11 @@ for (const id of ["#icUser", "#icPw"]) $(id).addEventListener("keydown", e => { 
 const ICLASS_RE = /((i-?class|아이클래스).*(받아(?!\s*들)|받기|받자|받을래|가져\s*(와|오)|불러\s*(와|오)|동기화|다운|추가|최신))|((최신|새\s*(자료|파일|강의)|새로\s*올라온|올라온\s*(자료|거)).*(받아(?!\s*들)|받기|받자|받을래|가져\s*(와|오)|불러\s*(와|오)|동기화|다운))|(최신화\s*(해|하|시켜))|(과목.*(추가해|받아(?!\s*들)|가져\s*(와|오)))/i;
 
 /* ── 메뉴·머리 버튼 ── */
-const scope = () => current ? ` ${current}` : "";
+// 자료 요약: 과목 자료 전체를 /ingest로 요약해 질문하기 대화에 (스튜디오 '새로 만들기'에서 부름)
+function ingestSummary(subject) {
+  if (busy) return toast("답변이 끝난 뒤에 눌러주세요");
+  send(`/ingest ${subject}`, `자료 요약 (${subject})`);
+}
 // 약점 분석: 복습 카드 + 질문하기·질문 창 대화를 서버에서 모아 /weak 요청에 붙인다 (앱의 Claude가 스크립트를 돌리지 않아도 되게)
 async function weakAnalysis(subject) {
   if (busy) return toast("답변이 끝난 뒤에 눌러주세요");
@@ -279,12 +283,6 @@ document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => {
   if (a === "plan") return openPlan();
   if (a === "ai") return openAI();
   if (a === "review") return openReview();
-  // 과목·자료·기록이 없으면 Claude를 부르지 않고 안내만
-  const cur = state.subjects.find(s => s.name === current);
-  if ((a === "weak" || a === "ingest") && !cur) return toast("먼저 왼쪽 + 버튼으로 과목을 만들어 주세요");
-  if (a === "ingest" && !cur.files.length) return toast(`${cur.name}에 아직 자료가 없어요. 파일을 과목 이름 위로 끌어다 놓으세요`, 3500);
-  if (a === "weak") return weakAnalysis(cur.name);
-  if (a === "ingest") return send(`/ingest${scope()}`, `자료 요약 (${current})`);
 });
 $("#quizDlg").addEventListener("close", async () => {
   if ($("#quizDlg").returnValue !== "ok") return;

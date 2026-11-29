@@ -8,6 +8,12 @@ const ST_TYPES = {
   intro: { ic: "intro", name: "입문 가이드", desc: "처음 듣는 사람 기준으로 개념별 한 줄 요약, 직관→정의→예제, 그림 많이" },
   custom: { ic: "custom", name: "직접 요청", desc: "원하는 형태로 정리해 달라고 적어요" },
 };
+// 스튜디오에서 부르지만 결과는 질문하기 대화로 나오는 것 (예전 위쪽 줄 '자료 요약'·'약점 분석' 버튼)
+const ST_CHAT = {
+  ingest: { ic: "list", name: "자료 요약", desc: "이 과목 자료를 파일별로 훑어 요약해요. 질문하기 대화로 답해요", run: s => ingestSummary(s) },
+  weak: { ic: "target", name: "약점 분석", desc: "복습 카드·질문 기록으로 부족한 개념과 문제 유형을 다시 정리해요. 질문하기 대화로 답해요", run: s => weakAnalysis(s) },
+};
+const tplBtn = (attr, t) => `<button class="tpl" ${attr}><span class="ic">${icon(t.ic)}</span><b>${t.name}</b><span>${t.desc}</span></button>`;
 let st = null; // { view: home|gen|doc, subject, docs, doc, gen }
 // gen = 만들고 있는(또는 실패한) 작업 { kind, scope, subject, tools, t0, timer, err }. 화면(view)과 따로라 만드는 중에도 목록·저장된 자료를 볼 수 있다
 const genBusy = () => !!st?.gen && !st.gen.err;
@@ -79,12 +85,19 @@ function renderStudio() {
       : `<button class="st-gen" id="stGenGo"><span class="mini"></span><span class="tx"><b>${ST_TYPES[g.kind].name} 만드는 중</b><span>${esc(g.subject)} · ${esc(g.scope || "전체 범위")} · <span class="st-time">${elapsed(g.t0)}</span></span></span><span class="go">진행 보기</span></button>`;
     stage.innerHTML = `<div class="st-wrap">${banner}
       <div class="st-h">새로 만들기</div>
-      <div class="tpl-list">${Object.entries(ST_TYPES).map(([k, t]) => `<button class="tpl" data-k="${k}"><span class="ic">${icon(t.ic)}</span><b>${t.name}</b><span>${t.desc}</span></button>`).join("")}</div>
+      <div class="tpl-list">${Object.entries(ST_TYPES).map(([k, t]) => tplBtn(`data-k="${k}"`, t)).join("")}
+        ${Object.entries(ST_CHAT).map(([k, t]) => tplBtn(`data-chat="${k}"`, t)).join("")}</div>
       <div class="st-h">저장된 자료 ${st.docs.length ? st.docs.length + "개" : ""}</div>
       <div class="docs">${st.docs.length ? st.docs.map((d, i) => `<button class="doc-row" data-i="${i}"><span class="ic">${icon(typeOf(d).ic)}</span>
           <span class="tx"><b>${esc(d.title)}</b>${meta([typeOf(d).name, d.scope || "전체 범위"])}</span><span class="when">${esc(d.created)}</span></button>`).join("")
         : `<div class="blank">아직 만든 자료가 없어요. 위에서 하나 골라 만들어 보세요.</div>`}</div></div>`;
-    stage.querySelectorAll(".tpl").forEach(b => b.onclick = () => askStudio(b.dataset.k));
+    stage.querySelectorAll(".tpl[data-k]").forEach(b => b.onclick = () => askStudio(b.dataset.k));
+    stage.querySelectorAll(".tpl[data-chat]").forEach(b => b.onclick = () => {
+      if (busy) return toast("답변이 끝난 뒤에 눌러주세요");  // 요청이 안 나가는데 과목만 바뀌지 않게 먼저
+      // 질문하기 대화로 답하므로 왼쪽 과목도 이 과목으로 (질문이 이 과목 기준이 되게)
+      current = st.subject; store.set("subject", current); renderSide();
+      ST_CHAT[b.dataset.chat].run(st.subject);
+    });
     stage.querySelectorAll(".doc-row").forEach(b => b.onclick = () => openDoc(st.docs[+b.dataset.i]));
     const go = $("#stGenGo"); if (go) go.onclick = () => { st.view = "gen"; renderStudio(); };
   } else if (st.view === "gen") {

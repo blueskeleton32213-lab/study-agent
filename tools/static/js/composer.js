@@ -1,4 +1,4 @@
-// 입력창·출처 표시·드래그 출처 팝업·질문 창
+// 입력창·드래그 출처 팝업·질문 창
 /* ── 입력창 ── */
 const input = $("#input");
 input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 200) + "px"; });
@@ -70,15 +70,8 @@ $("#vwPrev").onclick = () => stepViewer(-1);
 $("#vwNext").onclick = () => stepViewer(1);
 $("#vwOpen").onclick = () => vw && api(`/api/open-file?path=${encodeURIComponent(vw.info.path)}`, { method: "POST" }).catch(e => toast(e.message));
 
-/* ── 출처 표시 켜기/끄기 (기본은 꺼짐) ── */
-function setCites(on) {
-  document.body.classList.toggle("cites-on", on);
-  const b = $("#citeBtn"); b.setAttribute("aria-pressed", String(on));
-  b.title = on ? "출처를 다시 숨겨요" : "답변·퀴즈·정리 자료에 출처를 항상 보여줘요 (꺼져 있어도 문장을 드래그하면 볼 수 있어요)";
-  store.set("citesOn", on);
-}
-setCites(store.get("citesOn", false));
-$("#citeBtn").onclick = () => setCites(!document.body.classList.contains("cites-on"));
+/* 출처는 평소엔 숨기고 문장을 드래그하면 팝업으로 (예전 '출처 표시' 버튼은 11/29에 뺌, 켜 두었던 설정도 지움) */
+store.set("citesOn", false);
 
 /* ── 문장을 드래그하면 그 부분이 참조한 출처를 팝업으로, 누르면 바로 원본으로 ── */
 const CITE_SCOPE = "#msgs .msg.bot, #stStage, #qzStage, #rvStage, #askWin .aw-bot";

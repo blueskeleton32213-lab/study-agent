@@ -329,7 +329,7 @@ function linkCites(html) {
     node.replaceWith(...parts);
   }
   // 연달아 붙은 출처 「 (A.pdf p.1, B.pdf p.2)」는 앞 공백·괄호까지 한 묶음(span.cites)으로 만든다.
-  // 평소엔 묶음째 숨기고(출처 표시를 켰을 때만 보임), 문장을 드래그하면 팝업으로 알려준다
+  // 평소엔 묶음째 숨기고(출처를 물어본 답변에서만 보임), 문장을 드래그하면 팝업으로 알려준다
   for (const a of tpl.content.querySelectorAll("a.cite")) {
     if (a.parentElement?.closest(".cites")) continue;
     const take = [a]; let n = a.nextSibling;

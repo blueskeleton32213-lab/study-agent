@@ -94,11 +94,10 @@ a.cite { color: var(--ink-2); text-decoration: none; cursor: pointer; padding: 0
 a.cite:hover, a.cite.on { color: var(--ink); background: var(--hl); }
 .msg.user a.cite { color: inherit; }
 .bubble.md td a.cite { white-space: normal; word-break: keep-all; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-/* 출처는 평소 숨김: 헤더의 「출처 표시」를 켜거나(body.cites-on), 출처를 물어본 답변(.msg.cites-on)에서만 보인다 */
+/* 출처는 평소 숨김: 출처를 물어본 답변(.msg.cites-on)에서만 보이고, 나머지는 문장을 드래그하면 팝업으로 (body.cites-on은 예전 「출처 표시」 버튼용, 지금은 안 붙음) */
 .cites, .src.cite-src { display: none; }
 body.cites-on .cites, .cites-on .cites { display: inline; }
 body.cites-on .src.cite-src { display: block; }
-#citeBtn[aria-pressed="true"] { color: var(--hl); background: var(--hl-soft); }
 /* 드래그한 문장의 출처 팝업 */
 #citePop { position: fixed; z-index: 20; max-width: min(380px, calc(100vw - 32px)); background: var(--raised, var(--surface)); color: var(--ink);
   border: 1px solid var(--rule-strong); border-radius: 10px; box-shadow: var(--float); padding: 8px; font-size: 13.5px; }
