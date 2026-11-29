@@ -48,12 +48,17 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("keydown", e => {
   if ($("#viewer").hidden || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
-  if (e.key === "Escape" && !document.querySelector("dialog[open]")) { e.preventDefault(); e.stopImmediatePropagation(); return closeViewer(); } // 복습 중이어도 패널부터 닫기
+  if (e.target.closest?.("#askWin")) return;  // 질문 창에서 누른 키(Esc·←→)는 질문 창 몫
+  if (e.key === "Escape" && !document.querySelector("dialog[open]")) {  // 복습 중이어도 패널부터 닫기 (영역 질문 중이면 그것만 끄기)
+    e.preventDefault(); e.stopImmediatePropagation();
+    return vwSel ? setVwSel(false) : closeViewer();
+  }
   if (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;  // 입력 중엔 ←/→ 양보
   if (e.key === "+" || e.key === "=") { e.preventDefault(); return stepVwZoom(1); }
   if (e.key === "-") { e.preventDefault(); return stepVwZoom(-1); }
   if (e.key === "0") { e.preventDefault(); return setVwZoom("width"); }
   if (e.key === "9") { e.preventDefault(); return setVwZoom("page"); }
+  if ((e.key === "q" || e.key === "Q") && vw?.info.kind === "pdf") { e.preventDefault(); return setVwSel(!vwSel); }
   if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); stepViewer(-1); }
   else if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); stepViewer(1); }
 }, true);
@@ -103,6 +108,7 @@ function showCitePop() {
   const sel = getSelection();
   if (!sel.rangeCount || sel.isCollapsed || !sel.toString().trim()) return hideCitePop();
   const range = sel.getRangeAt(0);
+  if (vw && elOf(range.commonAncestorContainer)?.closest("#viewer .vw-text")) return showViewerAskPop(range, sel.toString());
   const scope = elOf(range.commonAncestorContainer)?.closest(CITE_SCOPE);
   if (!scope || elOf(range.commonAncestorContainer).closest("#viewer, input, textarea")) return hideCitePop();
   const cites = citesForRange(range, scope);
@@ -118,12 +124,24 @@ function showCitePop() {
     document.querySelectorAll("a.cite.on").forEach(x => x.classList.remove("on")); a.classList.add("on");
     hideCitePop(); openViewer(a.dataset.name, a.dataset.page, a.dataset.hint);
   });
+  placeCitePop(range);
+}
+function placeCitePop(range) {
   citePop.hidden = false;
   const rects = range.getClientRects(), r = rects[rects.length - 1] || range.getBoundingClientRect();
   const w = citePop.offsetWidth, h = citePop.offsetHeight;
   const left = Math.min(Math.max(16, r.right - w / 2), innerWidth - w - 16);
   const top = r.bottom + 8 + h > innerHeight - 8 ? Math.max(8, range.getBoundingClientRect().top - h - 8) : r.bottom + 8;
   citePop.style.left = left + "px"; citePop.style.top = top + "px";
+}
+// 원본 보기의 PPTX·Word 글에서 드래그: 출처는 이 자료 자체라 「이 부분 물어보기」만
+function showViewerAskPop(range, text) {
+  const { info, page } = vw, unit = info.kind === "pptx" ? "slide" : "part";
+  const picked = { text: text.trim().slice(0, 1500), where: "원본 보기", context: "", subject: info.path.split("/")[0], solving: false,
+                   scope: { key: `viewer:${info.path}`, label: `원본 · ${info.name}` }, cites: [`${info.name} ${unit} ${page}`] };
+  citePop.innerHTML = `<button class="cp-ask">${icon("ask")}이 부분 물어보기</button>`;
+  citePop.querySelector(".cp-ask").onclick = () => { hideCitePop(); getSelection().removeAllRanges(); openAsk(picked); };
+  placeCitePop(range);
 }
 citePop.addEventListener("mousedown", e => e.preventDefault());  // 팝업을 눌러도 선택이 풀리지 않게
 document.addEventListener("mouseup", e => { if (!citePop.contains(e.target)) setTimeout(showCitePop, 0); });
@@ -208,7 +226,11 @@ function openAsk(picked) {
   aw.quote = picked;
   if (picked.subject) aw.subject = picked.subject;
   const q = document.createElement("div"); q.className = "aw-quote pending";
-  q.innerHTML = `<small>${esc(picked.where)}에서 고른 부분</small>`; q.append(picked.text);
+  const at = picked.where === "원본 보기" && picked.cites?.length ? ` · ${esc(picked.cites[0])}` : "";
+  q.innerHTML = `<small>${esc(picked.where)}에서 고른 부분${at}</small>`;
+  // 영역 질문 그림은 화면에만 (저장된 대화 data/asks에는 글자만 남아서, 다시 열면 그림 대신 글자·안내 문구가 보인다)
+  if (picked.png) { const im = new Image(); im.className = "aw-clip"; im.src = `data:image/png;base64,${picked.png}`; im.alt = "잡은 부분"; q.append(im); }
+  else q.append(picked.text);
   $("#awBody").append(q);
   $("#awChips").innerHTML = AW_CHIPS.map(c => `<button type="button">${esc(c)}</button>`).join("");
   $("#awChips").querySelectorAll("button").forEach(btn => btn.onclick = () => askSend(btn.textContent));
@@ -259,6 +281,10 @@ function askMessage(q) {
   m += `드래그한 부분: «${quote.text}»\n`;
   if (quote.context) m += `${quote.context}\n`;
   if (quote.cites.length) m += `이 부분의 출처: ${quote.cites.join(", ")}\n`;
+  if (quote.image) {  // 원본 쪽에서 네모로 잡은 부분: 글자층만으론 수식·그림이 빠지니 그림을 직접 보게
+    m += `학생이 원본 쪽에서 네모로 잡은 부분 그림: ${quote.image} — 위 글자는 그 영역의 PDF 글자층이라 수식·그림·표가 빠지거나 깨졌을 수 있다. `
+      + "그림·수식·표가 있으면 이 그림을 Read로 직접 보고 답한다 (빠진 수식을 추측하지 않는다).\n";
+  }
   if (quote.solving) m += "학생은 아직 이 문제를 푸는 중이다. 정답이나 정답 보기를 직접 말하지 말고 개념 설명과 힌트로만 돕는다. 학생이 답을 달라고 하면 그때 알려준다.\n";
   return m + `질문: ${q}`;
 }

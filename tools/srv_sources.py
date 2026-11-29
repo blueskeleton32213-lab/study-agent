@@ -10,6 +10,7 @@ from srv_core import ALLOWED_EXT, MATERIALS, ROOT, TEXTS, run_tool
 
 # ───────────────────────── 출처 보기 ─────────────────────────
 CACHE_HD = ROOT / "cache" / "hd"
+CLIPS = ROOT / "cache" / "clips"  # 원본 보기에서 영역을 잡아 질문한 부분 그림 (질문 창 AI가 Read로 본다)
 
 
 def material_path(rel: str) -> Path:
@@ -78,6 +79,37 @@ def source_info(name: str, subject: str | None) -> dict:
             count = len(doc)
         return {"path": rel, "name": src.name, "kind": "pdf", "count": count}
     return {"path": rel, "name": src.name, "kind": src.suffix.lower()[1:], "count": len(text_sections(src))}
+
+
+def clip_region(rel: str, page: int, rect: list[float]) -> dict:
+    """원본 보기 PDF 쪽에서 잡은 영역(쪽 크기 대비 0~1 비율 [x0, y0, x1, y1])의 글자와 그림.
+    글자는 PDF 글자층에서(스캔본이면 비어 있음), 그림은 수식·그래프도 볼 수 있게 PNG로 저장한다.
+    돌려주는 값: text(최대 1500자), image(절대 경로, AI가 Read로 봄), png(화면 미리보기용 base64)"""
+    import base64
+    import hashlib
+
+    import pymupdf
+    src = material_path(rel)
+    x0, y0, x1, y1 = (min(1.0, max(0.0, float(v))) for v in rect)
+    if x1 - x0 < 0.01 or y1 - y0 < 0.01:
+        raise ValueError("영역이 너무 작아요")
+    with pymupdf.open(src) as doc:
+        if not 1 <= page <= len(doc):
+            raise ValueError(f"{page}쪽이 없어요 (전체 {len(doc)}쪽)")
+        p = doc[page - 1]
+        r = p.rect
+        clip = pymupdf.Rect(r.x0 + x0 * r.width, r.y0 + y0 * r.height, r.x0 + x1 * r.width, r.y0 + y1 * r.height)
+        text = re.sub(r"[ \t]+\n", "\n", p.get_text("text", clip=clip)).strip()
+        pix = p.get_pixmap(dpi=200, clip=clip)
+        png = pix.tobytes("png")
+    key = hashlib.sha1(f"{rel}|{page}|{x0:.4f},{y0:.4f},{x1:.4f},{y1:.4f}".encode()).hexdigest()[:12]
+    out = CLIPS / f"{key}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(png)
+    for old in sorted(CLIPS.glob("*.png"), key=lambda f: f.stat().st_mtime)[:-200]:  # 최근 200개만 남김
+        old.unlink(missing_ok=True)
+    return {"text": text[:1500], "image": str(out),  # AI의 Read는 절대 경로를 받는다
+            "png": base64.b64encode(png).decode(), "name": src.name, "page": page}
 
 
 def render_page(rel: str, page: int) -> bytes:

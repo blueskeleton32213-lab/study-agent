@@ -75,6 +75,7 @@ from srv_records import (  # noqa: E402
 )
 from srv_sources import (  # noqa: E402
     best_section,
+    clip_region,
     find_source,
     material_path,
     render_page,
@@ -534,6 +535,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "다른 작업이 진행 중이에요. 끝난 뒤에 지워주세요."}, 409)
         return self._json(subject_delete(safe_name(json.loads(self._body())["name"])))
 
+    def _post_clip(self, url):
+        """/api/clip — 원본 보기에서 잡은 영역의 글자·그림 (질문 창으로 물어보기)"""
+        d = json.loads(self._body())
+        return self._json(clip_region(d["path"], int(d["page"]), d["rect"]))
+
     def _post_open_file(self, url):
         """/api/open-file"""
         os.startfile(material_path(parse_qs(url.query)["path"][0]))
@@ -885,6 +891,7 @@ class Handler(BaseHTTPRequestHandler):
     # POST: 없는 주소는 404, 처리 중 ValueError·KeyError·JSON 오류는 400
     POST_ROUTES = {
         "/api/chat": _post_chat,
+        "/api/clip": _post_clip,
         "/api/shutdown": _post_shutdown,
         "/api/stop": _post_stop,
         "/api/iclass/login": _post_iclass_login,

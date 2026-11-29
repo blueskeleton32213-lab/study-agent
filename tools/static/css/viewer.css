@@ -11,6 +11,13 @@
 .vw-img.fitp { width: auto; max-width: 100%; max-height: var(--vw-h, 80vh); margin: 0 auto; }
 .vw-img.zoomed { max-width: none; cursor: grab; touch-action: none; user-select: none; }
 .vw-body.panning, .vw-body.panning .vw-img { cursor: grabbing; }
+/* 영역 질문: 십자 커서로 네모를 끌어 잡음 */
+.vw-ask { height: 32px; font-size: 13px; gap: 5px; margin-right: 2px; }
+.vw-ask svg { width: 16px; height: 16px; }
+.vw-ask.on { color: var(--hl); background: var(--hl-soft); border-color: var(--hl); }
+.vw-ask[hidden] { display: none; }
+.vw-body.selecting .vw-img { cursor: crosshair; user-select: none; touch-action: none; }
+.vw-selbox { position: fixed; z-index: 32; border: 2px solid var(--hl); background: color-mix(in srgb, var(--hl) 14%, transparent); border-radius: 3px; pointer-events: none; }
 .vw-text { font-size: calc(14px * var(--vw-font, 1)); }
 .vw-zoom { display: flex; align-items: center; margin-right: 2px; }
 .vw-zlabel { min-width: 58px; height: 30px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: 12.5px var(--sans); font-variant-numeric: tabular-nums; cursor: pointer; }

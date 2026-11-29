@@ -11,7 +11,7 @@
   남긴 쪽에 진 쪽에서 체크한 칸을 합친다 (plan.merge_done).
 - 다른 컴퓨터에서 지워져서 이 컴퓨터에서 지우는 파일도 local/sync_backup/ 으로 옮겨 둔다.
 - 예전 방식(폴더가 OneDrive로 가는 정션)이면 정션을 풀고 OneDrive 내용을 로컬로 복사한다 (OneDrive 쪽은 그대로).
-- cache/hd, cache/pages (원본 쪽 이미지)는 다시 만들 수 있어서 동기화하지 않는다.
+- cache/hd, cache/pages (원본 쪽 이미지), cache/clips (영역 질문 그림)는 다시 만들 수 있어서 동기화하지 않는다.
 - OneDrive에 "학습 튜터 자료" 폴더가 없으면(처음 쓰는 사람) 로컬 폴더만 만들고 넘어간다.
   그 폴더를 OneDrive에 만들어 두면 다음 동기화 때 이 컴퓨터 자료가 전부 올라간다.
 - 동기화 켜기/끄기는 컴퓨터마다 따로 (local/sync_settings.json, 앱 사이드바의 「OneDrive 동기화」).
@@ -32,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REMOTE = Path(os.environ.get("OneDrive") or Path.home() / "OneDrive") / "학습 튜터 자료"
 FOLDERS = ("materials", "texts", "studio", "data", "cache", "notes")
-SKIP_DIRS = {"cache/hd", "cache/pages"}
+SKIP_DIRS = {"cache/hd", "cache/pages", "cache/clips"}
 STATE = ROOT / "local" / "onedrive_sync.json"
 BACKUP = ROOT / "local" / "sync_backup"
 LOG = ROOT / "local" / "onedrive_sync.log"

@@ -24,11 +24,13 @@ async function showViewerPage() {
     img.title = "클릭한 곳을 크게 보거나 다시 맞춰요 · Ctrl+휠로 커서 위치 확대·축소 · 확대하면 끌어서 옮겨 보기";
     img.draggable = false;
     img.onclick = e => {
-      if (vwDrag?.justPanned) return;
+      if (vwDrag?.justPanned || vwSel) return;
       setVwZoom(vwZoom === "width" || vwZoom === "page" ? 2 : "width", { x: e.clientX, y: e.clientY });
     };
-    img.onpointerdown = vwPanStart; img.onpointermove = vwPanMove;
-    img.onpointerup = img.onpointercancel = vwPanEnd;
+    img.onpointerdown = e => vwSel ? vwSelStart(e) : vwPanStart(e);
+    img.onpointermove = e => vwSel ? vwSelMove(e) : vwPanMove(e);
+    img.onpointerup = e => vwSel ? vwSelEnd(e) : vwPanEnd(e);
+    img.onpointercancel = e => vwSel ? vwSelCancel() : vwPanEnd(e);
     img.onerror = () => body.innerHTML = '<div class="vw-msg">이 쪽을 불러오지 못했어요. 원본 열기로 확인해 주세요.</div>';
     img.src = `/api/page?path=${encodeURIComponent(info.path)}&page=${vw.page}`;
     body.innerHTML = '<div class="vw-msg typing vw-loading">쪽을 그리는 중</div>'; body.append(img);
@@ -49,8 +51,11 @@ async function showViewerPage() {
   }
   body.scrollTop = 0;
   $("#vwPrev").disabled = vw.page <= 1; $("#vwNext").disabled = vw.page >= info.count;
+  $("#vwAsk").hidden = info.kind !== "pdf";  // PPTX·Word는 글이라 문장을 드래그하면 바로 물어볼 수 있다
+  if (info.kind !== "pdf") setVwSel(false);
 }
 function closeViewer() {
+  setVwSel(false);
   vw = null; $("#viewer").hidden = true; $("#vwShade").hidden = true;
   document.body.classList.remove("viewing", "vw-big"); markOpenFile();
 }
@@ -125,4 +130,51 @@ function vwPanEnd() {
   $("#vwBody").classList.remove("panning");
 }
 window.addEventListener("resize", () => { if (!$("#viewer").hidden) applyVwZoom(); });
+/* 영역 질문: PDF 쪽에서 네모로 끌어 잡은 부분(글자 + 그림)을 질문 창으로 물어본다.
+   버튼(또는 Q)으로 켜면 커서가 십자로 바뀌고, 한 번 잡으면 꺼진다. 잡는 동안엔 끌어서 옮기기·클릭 확대를 안 한다 */
+let vwSel = false, vwBox = null;
+function setVwSel(on) {
+  vwSel = !!on && vw?.info.kind === "pdf";
+  $("#vwAsk").classList.toggle("on", vwSel); $("#vwAsk").setAttribute("aria-pressed", String(vwSel));
+  $("#vwBody").classList.toggle("selecting", vwSel);
+  if (!vwSel) vwSelCancel();
+}
+function vwSelStart(e) {
+  if (e.button !== 0) return;
+  e.preventDefault(); e.target.setPointerCapture?.(e.pointerId);
+  const el = document.createElement("div"); el.className = "vw-selbox"; document.body.append(el);
+  vwBox = { x: e.clientX, y: e.clientY, img: e.target, el };
+  vwSelMove(e);
+}
+function vwSelRect(e) {  // 잡은 네모를 쪽 이미지 중 보이는 부분 안으로 자른 화면 좌표 (확대했으면 보이는 곳까지만)
+  const r = vwBox.img.getBoundingClientRect(), v = $("#vwBody").getBoundingClientRect();
+  const L = Math.max(r.left, v.left), R = Math.min(r.right, v.right), T = Math.max(r.top, v.top), B = Math.min(r.bottom, v.bottom);
+  const cx = x => Math.min(R, Math.max(L, x)), cy = y => Math.min(B, Math.max(T, y));
+  const x0 = cx(Math.min(vwBox.x, e.clientX)), x1 = cx(Math.max(vwBox.x, e.clientX));
+  const y0 = cy(Math.min(vwBox.y, e.clientY)), y1 = cy(Math.max(vwBox.y, e.clientY));
+  return { x0, y0, x1, y1, r };
+}
+function vwSelMove(e) {
+  if (!vwBox) return;
+  const { x0, y0, x1, y1 } = vwSelRect(e);
+  Object.assign(vwBox.el.style, { left: x0 + "px", top: y0 + "px", width: x1 - x0 + "px", height: y1 - y0 + "px" });
+}
+function vwSelCancel() { vwBox?.el.remove(); vwBox = null; }
+async function vwSelEnd(e) {
+  if (!vwBox) return;
+  const { x0, y0, x1, y1, r } = vwSelRect(e);
+  vwSelCancel();
+  if (x1 - x0 < 12 || y1 - y0 < 12) return toast("궁금한 부분을 네모로 끌어서 잡아 주세요");
+  const rect = [(x0 - r.left) / r.width, (y0 - r.top) / r.height, (x1 - r.left) / r.width, (y1 - r.top) / r.height];
+  const { info, page } = vw;
+  setVwSel(false);
+  let c;
+  try { c = await (await api("/api/clip", { method: "POST", body: JSON.stringify({ path: info.path, page, rect }) })).json(); }
+  catch (err) { return toast("그 부분을 가져오지 못했어요: " + err.message); }
+  openAsk({ text: c.text || "(글자가 없는 그림·수식 부분)", where: "원본 보기", context: "", subject: info.path.split("/")[0], solving: false,
+            scope: { key: `viewer:${info.path}`, label: `원본 · ${info.name}` }, cites: [`${info.name} p.${page}`],
+            image: c.image, png: c.png });
+}
+$("#vwAsk").onclick = () => setVwSel(!vwSel);
+
 function stepViewer(d) { if (vw && vw.page + d >= 1 && vw.page + d <= vw.info.count) { vw.page += d; showViewerPage(); } }
