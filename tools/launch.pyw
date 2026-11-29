@@ -143,6 +143,14 @@ def shutdown_server() -> None:
         pass
 
 
+def ensure_commit_hook() -> None:
+    """커밋할 때 코드 검사기(tools/check.py)가 돌도록 git 훅 폴더를 연결한다 (컴퓨터마다 한 번, 이미 돼 있으면 그대로)."""
+    r = git("config", "core.hooksPath")
+    if ok(git("rev-parse", "--git-dir")) and (ROOT / ".githooks").is_dir() and (not r or r.stdout.strip() != ".githooks"):
+        git("config", "core.hooksPath", ".githooks")
+
+
+ensure_commit_hook()
 sync_pull()  # 받은 코드가 있으면 아래 stale 검사가 예전 서버를 내리고 새로 켠다
 
 if server_up() and stale_server():
