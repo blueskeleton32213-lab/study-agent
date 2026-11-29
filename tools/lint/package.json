@@ -1,0 +1,9 @@
+{
+  "name": "study-agent-lint",
+  "private": true,
+  "description": "코드 검사기(tools/check.py)가 쓰는 ESLint. 설치: python tools/check.py --setup",
+  "devDependencies": {
+    "eslint": "10.15.0",
+    "globals": "17.14.0"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "_설명": "코드 검사기(tools/check.py) 기준값. 넘으면 경고(⚠)만 하고 커밋은 막지 않는다. 숫자를 바꾸면 바로 적용.",
+  "func_lines": 80,
+  "max_depth": 4,
+  "complexity": 15,
+  "max_params": 5,
+  "max_nested_callbacks": 4,
+  "max_line": 180,
+  "dup_lines": 6,
+  "dup_min_chars": 160,
+  "max_reports_per_kind": 8,
+  "size_budget_kb": 500,
+  "size_growth_pct": 10,
+  "js_vendor_globals": ["marked", "DOMPurify", "katex", "renderMathInElement", "mermaid"],
+  "ignore": {
+    "_설명": "오탐을 끄는 곳. 예: \"load_order\": [\"send\"]",
+    "load_order": [],
+    "api_paths": [],
+    "ids": []
+  }
+}

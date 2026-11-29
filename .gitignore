@@ -22,3 +22,6 @@ __pycache__/
 
 # Claude Code 개인 설정
 .claude/settings.local.json
+
+# 코드 검사기용 ESLint (python tools/check.py --setup 으로 설치)
+node_modules/
