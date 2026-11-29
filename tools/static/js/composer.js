@@ -209,7 +209,7 @@ function openAsk(picked) {
     if (aw.busy) return toast("질문 창 답변이 끝난 뒤에 다른 화면의 내용을 물어볼 수 있어요");
     awSwitch(awByScope.get(picked.scope.key) || AW_NEW(picked.scope));
   }
-  $("#askWin").hidden = false;
+  $("#askWin").hidden = false; awRestoreBox();
   if (!aw.items) $("#awBody").innerHTML = "";
   $("#awBody").querySelector(".aw-quote.pending")?.remove();  // 아직 안 보낸 인용은 새 인용으로 바꾼다
   aw.quote = picked;
@@ -246,7 +246,7 @@ async function openAskRecord(id) {  // 대화 기록 → 질문 창 탭에서 �
   next.items = next.log.filter(m => m.role === "user").length;
   closeHistory();
   awSwitch(next);
-  $("#askWin").hidden = false; awRender(); awScroll(); $("#awInput").focus();
+  $("#askWin").hidden = false; awRestoreBox(); awRender(); awScroll(); $("#awInput").focus();
 }
 function resetAsk() {  // 「새 대화」: 지금 대화는 이미 답마다 저장돼 있다 → 같은 범위에서 빈 대화로
   if (aw.busy) api("/api/stop", { method: "POST", body: JSON.stringify({ kind: "ask" }) });
@@ -319,16 +319,64 @@ $("#askWin").addEventListener("keydown", e => {
   if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); closeAsk(); }
   e.stopPropagation();
 });
-// 머리줄을 끌어서 옮기기
-$("#awHead").addEventListener("pointerdown", e => {
-  if (e.target.closest("button")) return;
-  const win = $("#askWin"), r = win.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
-  win.style.right = win.style.bottom = "auto"; win.style.left = r.left + "px"; win.style.top = r.top + "px";
-  const move = ev => {
-    win.style.left = Math.min(Math.max(0, ev.clientX - dx), innerWidth - 80) + "px";
-    win.style.top = Math.min(Math.max(0, ev.clientY - dy), innerHeight - 46) + "px";
+// 질문 창 위치·크기: 머리줄을 끌어 옮기고, 네 변·네 모서리를 끌어 크기 조절. 다음에 열어도 그대로 (store "askWinBox")
+const AW_MIN = { w: 260, h: 180 };
+function awPlace(box) {  // 화면 안에 들어오게 맞춰서 left/top/width/height로 고정
+  const win = $("#askWin");
+  const w = Math.min(Math.max(AW_MIN.w, box.w), innerWidth), h = Math.min(Math.max(AW_MIN.h, box.h), innerHeight);
+  const x = Math.min(Math.max(0, box.x), innerWidth - Math.min(w, 80)), y = Math.min(Math.max(0, box.y), innerHeight - 46);
+  Object.assign(win.style, { right: "auto", bottom: "auto", left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
+}
+// 실제로 옮기거나 크기를 바꿨을 때만, 넓은 화면에서만 기억 (좁은 화면 배치가 넓은 화면으로 따라오지 않게)
+function awSaveBox(changed = true) { if (changed && innerWidth > 700) store.set("askWinBox", awBox()); }
+function awBox() { const r = $("#askWin").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }
+// 끄는 동안 할 일(onMove)을 붙이고, 놓으면 위치·크기를 저장
+function awDrag(e, onMove) {
+  e.preventDefault();
+  const start = awBox(), sx = e.clientX, sy = e.clientY;
+  document.body.classList.add("aw-dragging");
+  let moved = false;
+  const move = ev => { moved = true; awPlace(onMove(start, ev.clientX - sx, ev.clientY - sy)); };
+  const up = () => {
+    removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+    document.body.classList.remove("aw-dragging");
+    awSaveBox(moved);
   };
-  const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
-  addEventListener("pointermove", move); addEventListener("pointerup", up);
+  addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+}
+$("#awHead").addEventListener("pointerdown", e => {
+  if (e.target.closest("button") || e.button !== 0) return;
+  awDrag(e, (b, dx, dy) => ({ ...b, x: b.x + dx, y: b.y + dy }));
 });
+// 크기 조절 손잡이 8개 (n·s·e·w·ne·nw·se·sw)
+for (const d of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
+  const h = document.createElement("div");
+  h.className = `aw-rs aw-rs-${d}`;
+  h.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    awDrag(e, (b, dx, dy) => {
+      // 끄는 변만 움직이고 반대쪽 변은 그 자리에 (화면 밖으로는 안 늘어남)
+      let { x, y, w, h: ht } = b;
+      if (d.includes("e")) w = Math.min(b.w + dx, innerWidth - b.x);
+      if (d.includes("s")) ht = Math.min(b.h + dy, innerHeight - b.y);
+      if (d.includes("w")) { x = Math.min(Math.max(0, b.x + dx), b.x + b.w - AW_MIN.w); w = b.x + b.w - x; }
+      if (d.includes("n")) { y = Math.min(Math.max(0, b.y + dy), b.y + b.h - AW_MIN.h); ht = b.y + b.h - y; }
+      return { x, y, w, h: ht };
+    });
+  });
+  $("#askWin").append(h);
+}
+// 머리줄 두 번 누르기: 크게(화면 거의 전체) ↔ 원래 크기
+$("#awHead").addEventListener("dblclick", e => {
+  if (e.target.closest("button")) return;
+  const prev = store.get("askWinPrev", null);
+  if (prev) { awPlace(prev); store.set("askWinPrev", null); }
+  else { store.set("askWinPrev", awBox()); awPlace({ x: 16, y: 16, w: innerWidth - 32, h: innerHeight - 32 }); }
+  awSaveBox();
+});
+function awRestoreBox() {  // 저장한 위치·크기로 (좁은 화면에서는 CSS 기본 배치 그대로)
+  const box = store.get("askWinBox", null);
+  if (box && innerWidth > 700) awPlace(box);
+}
+addEventListener("resize", () => { if (!$("#askWin").hidden && $("#askWin").style.left) awPlace(awBox()); });
 awRender();
