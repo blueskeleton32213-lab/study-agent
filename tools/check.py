@@ -322,12 +322,17 @@ def check_eslint(changed: dict, rep: Report):
     except json.JSONDecodeError:
         rep.notes.append("ESLint 결과를 읽지 못함: " + (r.stderr or r.stdout).strip()[:160])
         return
+    # 「반복문 안 …」 규칙은 esquery가 함수 경계를 못 가려서, 실제 파서로 뽑은 반복문 안 호출 줄만 남긴다
+    facts = js_facts(js, Report()) or {}
+    in_loop = {(x["file"], x["line"]) for x in facts.get("loopCalls", [])}
     for res in found:
         f = rel(res["filePath"])
         for m in res["messages"]:
             a = m.get("line", 1)
             b = m.get("endLine", a) if m.get("ruleId") in ES_RANGE else a
             if not hit(changed, f, a, b):
+                continue
+            if m.get("ruleId") == "no-restricted-syntax" and facts and (f, a) not in in_loop:
                 continue
             rule = m.get("ruleId") or "parse"
             cat = ES_CAT.get(rule, "버그")

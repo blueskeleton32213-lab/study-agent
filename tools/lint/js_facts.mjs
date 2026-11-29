@@ -2,13 +2,14 @@
 //   decls       파일마다 맨 위에서 선언한 이름과 줄
 //   loadRefs    로드할 때 바로 실행되는 코드(함수 본문 밖)에서 쓰는 이름과 줄 → 로드 순서 검사
 //   globalKeys  document/window에 건 keydown 핸들러가 비교하는 키와 줄 → 단축키 충돌 검사
+//   loopCalls   함수 경계를 넘지 않고 반복문 안에 있는 호출의 줄 → 「반복문 안 DOM 검색」 경고가 진짜인지 (반복문에서 만든 이벤트 핸들러 안은 빼려고)
 // 사용: node tools/lint/js_facts.mjs <js 파일...>
 import fs from "node:fs";
 import path from "node:path";
 import * as espree from "espree";
 
 const FN = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
-const out = { decls: {}, loadRefs: [], globalKeys: [], parseErrors: [] };
+const out = { decls: {}, loadRefs: [], globalKeys: [], loopCalls: [], parseErrors: [] };
 
 function children(node) {
   const res = [];
@@ -70,6 +71,21 @@ function findGlobalKeydown(node, file) {
   for (const [, c] of children(node)) findGlobalKeydown(c, file);
 }
 
+const LOOPS = new Set(["ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "DoWhileStatement"]);
+// 배열 메서드에 바로 넘긴 콜백은 그 자리에서 여러 번 돈다 → 반복으로 본다 (이벤트 핸들러·나중에 부르는 함수는 아님)
+const ITER = new Set(["forEach", "map", "filter", "some", "every", "find", "findIndex", "reduce", "flatMap"]);
+function loopCalls(node, file, inLoop, runsNow = false) {
+  if (!node || typeof node !== "object") return;
+  if ((FN.has(node.type) && !runsNow) || node.type === "ClassBody") inLoop = false;  // 함수 본문은 부를 때 실행 → 반복과 상관없음
+  if (node.type === "CallExpression" && inLoop) out.loopCalls.push({ file, line: node.loc.start.line });
+  const iterCall = node.type === "CallExpression" && node.callee.type === "MemberExpression" && !node.callee.computed
+    && ITER.has(node.callee.property.name);
+  for (const [k, c] of children(node)) {
+    const once = LOOPS.has(node.type) && (k === "right" || k === "init");  // for…of의 대상·for의 초기식은 한 번만
+    loopCalls(c, file, inLoop || (LOOPS.has(node.type) && !once), iterCall && k === "arguments");
+  }
+}
+
 for (const f of process.argv.slice(2)) {
   const file = f.split(path.sep).join("/");
   let ast;
@@ -87,5 +103,6 @@ for (const f of process.argv.slice(2)) {
     if (st.type !== "FunctionDeclaration") refs(st, file);
   }
   findGlobalKeydown(ast, file);
+  loopCalls(ast, file, false);
 }
 process.stdout.write(JSON.stringify(out));
