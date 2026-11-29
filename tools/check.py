@@ -285,8 +285,9 @@ def check_python_metrics(changed: dict, rep: Report):
 def loop_invariant_calls(loop):
     """반복문 안의 비싼 호출 중, 인자가 반복마다 바뀌는 이름을 하나도 안 쓰는 것 (= 밖으로 뺄 수 있음)."""
     varying = {n.id for n in ast.walk(loop) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+    once = {id(n) for n in ast.walk(loop.iter)} if isinstance(loop, (ast.For, ast.AsyncFor)) else set()  # for … in X 의 X는 한 번만 실행
     for c in ast.walk(loop):
-        if c is loop or not isinstance(c, ast.Call):
+        if c is loop or id(c) in once or not isinstance(c, ast.Call):
             continue
         name = c.func.attr if isinstance(c.func, ast.Attribute) else getattr(c.func, "id", "")
         if name not in EXPENSIVE_PY or not (c.args or c.keywords):
@@ -585,12 +586,27 @@ def callers_of(f: str, name: str, files: list[str], texts: dict) -> list[tuple[s
         rx = re.compile(rf"(?<![\w$.]){re.escape(name)}\s*\(")
         pool = [g for g in files if g != f and g.endswith(".js")]
     else:
-        mod = Path(f).stem
-        rx = re.compile(rf"\b{re.escape(mod)}\.{re.escape(name)}\s*\(|(?<![\w.]){re.escape(name)}\s*\(")
-        imp = re.compile(rf"^\s*(import\s+{re.escape(mod)}\b|from\s+{re.escape(mod)}\s+import\b.*\b{re.escape(name)}\b)", re.M)
-        pool = [g for g in files if g != f and g.endswith((".py", ".pyw")) and imp.search(texts[g])]
+        return py_callers(Path(f).stem, name, [g for g in files if g != f and g.endswith((".py", ".pyw"))], texts)
     found = [(g, len(rx.findall(texts[g]))) for g in pool]
     return [(g, n) for g, n in found if n]
+
+
+def py_callers(mod: str, name: str, pool: list[str], texts: dict) -> list[tuple[str, int]]:
+    """mod.name을 부르는 Python 파일: `import mod` 후 mod.name(…), 또는 `from mod import name`(여러 줄 괄호 포함) 후 name(…)."""
+    whole = re.compile(rf"\b{re.escape(mod)}\.{re.escape(name)}\s*\(")
+    bare = re.compile(rf"(?<![\w.]){re.escape(name)}\s*\(")
+    res = []
+    for g in pool:
+        t = py_tree(g)
+        if not t:
+            continue
+        imps = [n for n in ast.walk(t) if isinstance(n, (ast.Import, ast.ImportFrom))]
+        n = len(whole.findall(texts[g])) if any(isinstance(i, ast.Import) and any(a.name == mod for a in i.names) for i in imps) else 0
+        if any(isinstance(i, ast.ImportFrom) and i.module == mod and any(a.name == name for a in i.names) for i in imps):
+            n += len(bare.findall(texts[g]))
+        if n:
+            res.append((g, n))
+    return res
 
 
 def check_impact(changed: dict, rep: Report):
@@ -654,7 +670,7 @@ def check_size(rep: Report):
         rep.add("warn", "효율", "tools/static", msg + f" — 예산 {R['size_budget_kb']}KB 넘음")
     elif grow > R["size_growth_pct"]:
         rep.add("warn", "효율", "tools/static", msg + f" — 한 번에 {R['size_growth_pct']}% 넘게 늘어남")
-    elif abs(now - before) > 0:
+    elif abs(now - before) > 1024:  # 1KB 안쪽은 줄끝(CRLF/LF) 차이 같은 잡음
         rep.add("info", "크기", "tools/static", msg)
 
 
