@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LOG = ROOT / "notes" / "학습 튜터 작업 기록.md"  # notes/는 OneDrive와 연결된 폴더 (git에는 안 올림)
 WATCH_FILES = ["CLAUDE.md", "README.md", ".gitignore", "requirements.txt"]
 WATCH_DIRS = ["tools", ".claude"]
-SKIP_PARTS = {"__pycache__"}
+SKIP_PARTS = {"__pycache__", "node_modules"}  # 설치할 때마다 바뀌는 폴더는 작업 기록 대상이 아님
 
 
 def changed_files(since: float) -> list[str]:
