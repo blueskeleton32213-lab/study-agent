@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import io
 import json
 import re
 import shutil
 import subprocess
 import sys
+import tokenize
 from collections import defaultdict
 from pathlib import Path
 
@@ -269,8 +271,11 @@ def check_python_metrics(changed: dict, rep: Report):
             d = depth(fn)
             if d > R["max_depth"]:
                 rep.add("warn", "가독", f"{f}:{fn.lineno}", f"함수 {fn.name} 중첩 {d}단 (기준 {R['max_depth']}) — 일찍 return·작은 함수로")
-            if len(fn.args.args) + len(fn.args.kwonlyargs) > R["max_params"] + (1 if fn.args.args and fn.args.args[0].arg == "self" else 0):
-                rep.add("warn", "가독", f"{f}:{fn.lineno}", f"함수 {fn.name} 매개변수가 많음 — 묶어서 넘기기")
+            # 위치로 넘기는 인자만 센다 (`*` 뒤 키워드 전용은 부르는 쪽에서 이름이 보이니 괜찮음)
+            positional = len(fn.args.posonlyargs) + len(fn.args.args) - (1 if fn.args.args and fn.args.args[0].arg in ("self", "cls") else 0)
+            if positional > R["max_params"]:
+                rep.add("warn", "가독", f"{f}:{fn.lineno}",
+                        f"함수 {fn.name} 위치 인자 {positional}개 (기준 {R['max_params']}) — 옵션은 `*` 뒤 키워드 전용으로, 또는 묶어서")
         t = py_tree(f)
         if not t:
             continue
@@ -631,15 +636,28 @@ def check_impact(changed: dict, rep: Report):
                 rep.add("info", "영향", f"{f}:{a}", f"{name} 바뀜 → 부르는 곳: " + ", ".join(f"{Path(g).name}({n})" for g, n in callers))
 
 
+def py_string_lines(f: str) -> set[int]:
+    """여러 줄 문자열(AI 프롬프트 등)의 둘째 줄부터 — 글 내용이라 줄 길이 검사에서 뺀다 (자르면 보내는 글이 바뀜)."""
+    lines: set[int] = set()
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(read(f)).readline):
+            if tok.type in (tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", -1), getattr(tokenize, "FSTRING_END", -1)) and tok.end[0] > tok.start[0]:
+                lines.update(range(tok.start[0] + 1, tok.end[0] + 1))
+    except (tokenize.TokenError, SyntaxError):
+        pass
+    return lines
+
+
 def check_lines(changed: dict, rep: Report):
     debug_js = re.compile(r"\bconsole\.(log|debug)\(|^\s*debugger\b")
     debug_py = re.compile(r"\bbreakpoint\(\)|\bimport pdb\b|pdb\.set_trace")
     for f in changed:
         long_lines = []
+        in_text = py_string_lines(f) if f.endswith((".py", ".pyw")) else set()
         for i, line in enumerate(read(f).splitlines(), 1):
             if not hit(changed, f, i):
                 continue
-            if len(line) > R["max_line"] and not f.endswith(".html"):
+            if len(line) > R["max_line"] and not f.endswith(".html") and i not in in_text:
                 long_lines.append(i)
             rx = debug_js if f.endswith((".js", ".mjs", ".html")) else debug_py if f.endswith((".py", ".pyw")) else None
             if rx and rx.search(line):
