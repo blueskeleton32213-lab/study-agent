@@ -1,0 +1,339 @@
+// 입력창·출처 표시·드래그 출처 팝업·질문 창
+/* ── 입력창 ── */
+const input = $("#input");
+input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 200) + "px"; });
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+});
+// 토큰 절약: 이어서 물으면 지금까지의 대화가 매번 통째로 다시 들어간다.
+// 과목이 바뀌었거나 대화가 길어지면 보내기 전에 새 대화를 권한다 ("이어서 묻기"를 고르면 그 대화에선 10번 뒤에 다시)
+const LONG_CHAT = 10;
+let nudge = { sid: null, at: LONG_CHAT, subj: null };
+async function suggestNewChat() {
+  if (!sessionId || !current) return true;
+  if (nudge.sid !== sessionId) nudge = { sid: sessionId, at: LONG_CHAT, subj: null };
+  const users = history.filter(h => h.role === "user");
+  const prevSubj = [...users].reverse().find(h => h.subj)?.subj;
+  const reason = prevSubj && prevSubj !== current && nudge.subj !== current ? `과목이 바뀌었어요 (${prevSubj} → ${current}).`
+    : users.length >= nudge.at ? `한 대화에서 ${users.length}번 물었어요.` : "";
+  if (!reason) return true;
+  const r = await ask({ title: "새 대화로 시작할까요?", ok: "새 대화로", cancel: "이어서 묻기",
+    desc: `${reason} 이어서 물으면 앞의 대화와 읽은 자료가 매번 다시 들어가서 토큰을 많이 써요. 지금 대화는 대화 기록에 그대로 남아요.` });
+  if (r === null) return false;  // Esc: 보내지 않고 입력한 글은 그대로
+  if (r) { history = []; sessionId = null; chatId = null; store.set("history", []); store.set("session", null); store.set("chatId", null); renderHistory(); }
+  else { nudge.at = users.length + LONG_CHAT; nudge.subj = current; }
+  return true;
+}
+async function submit() {
+  if (busy) return;
+  const v = input.value.trim(); if (!v) return;
+  if (!v.startsWith("/") && !(await suggestNewChat())) return;
+  input.value = ""; input.style.height = "auto";
+  if (!v.startsWith("/") && ICLASS_RE.test(v)) {  // 말한 과목이 있으면 그 과목만, 없으면 전부
+    const named = state.subjects.map(s => s.name).filter(n => v.includes(n));
+    return iclassSync(named, v);
+  }
+  const msg = current && !v.startsWith("/") ? `[현재 과목: ${current}]\n${v}` : v;
+  send(msg, v);
+}
+$("#sendBtn").onclick = () => busy ? api("/api/stop", { method: "POST", body: JSON.stringify({ kind: "chat" }) }) : submit();
+
+setInterval(() => api("/api/ping").catch(() => {}), 30000);
+document.addEventListener("click", e => {
+  const a = e.target.closest("a.cite, a.fig-open"); if (!a) return;
+  e.preventDefault();
+  if (document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) document.activeElement.blur(); // 바로 ←/→로 넘길 수 있게
+  document.querySelectorAll("a.cite.on").forEach(x => x.classList.remove("on")); a.classList.add("on");
+  openViewer(a.dataset.name, a.dataset.page, a.dataset.hint);
+});
+document.addEventListener("keydown", e => {
+  if ($("#viewer").hidden || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key === "Escape" && !document.querySelector("dialog[open]")) { e.preventDefault(); e.stopImmediatePropagation(); return closeViewer(); } // 복습 중이어도 패널부터 닫기
+  if (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;  // 입력 중엔 ←/→ 양보
+  if (e.key === "+" || e.key === "=") { e.preventDefault(); return stepVwZoom(1); }
+  if (e.key === "-") { e.preventDefault(); return stepVwZoom(-1); }
+  if (e.key === "0") { e.preventDefault(); return setVwZoom("width"); }
+  if (e.key === "9") { e.preventDefault(); return setVwZoom("page"); }
+  if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); stepViewer(-1); }
+  else if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); stepViewer(1); }
+}, true);
+$("#vwClose").onclick = closeViewer;
+$("#vwShade").onclick = closeViewer;
+$("#vwMode").onclick = () => { vwBig = !vwBig; store.set("vwBig", vwBig); applyVwMode(); };
+$("#vwIn").onclick = () => stepVwZoom(1);
+$("#vwOut").onclick = () => stepVwZoom(-1);
+$("#vwZ").onclick = () => setVwZoom(vwZoom === "width" ? "page" : "width");
+$("#vwFitW").onclick = () => setVwZoom("width");
+$("#vwFitP").onclick = () => setVwZoom("page");
+$("#vwBody").addEventListener("wheel", e => { if (e.ctrlKey) { e.preventDefault(); stepVwZoom(e.deltaY < 0 ? 1 : -1, { x: e.clientX, y: e.clientY }); } }, { passive: false });
+$("#vwPrev").onclick = () => stepViewer(-1);
+$("#vwNext").onclick = () => stepViewer(1);
+$("#vwOpen").onclick = () => vw && api(`/api/open-file?path=${encodeURIComponent(vw.info.path)}`, { method: "POST" }).catch(e => toast(e.message));
+
+/* ── 출처 표시 켜기/끄기 (기본은 꺼짐) ── */
+function setCites(on) {
+  document.body.classList.toggle("cites-on", on);
+  const b = $("#citeBtn"); b.setAttribute("aria-pressed", String(on));
+  b.title = on ? "출처를 다시 숨겨요" : "답변·퀴즈·정리 자료에 출처를 항상 보여줘요 (꺼져 있어도 문장을 드래그하면 볼 수 있어요)";
+  store.set("citesOn", on);
+}
+setCites(store.get("citesOn", false));
+$("#citeBtn").onclick = () => setCites(!document.body.classList.contains("cites-on"));
+
+/* ── 문장을 드래그하면 그 부분이 참조한 출처를 팝업으로, 누르면 바로 원본으로 ── */
+const CITE_SCOPE = "#msgs .msg.bot, #stStage, #qzStage, #rvStage, #askWin .aw-bot";
+const CITE_BLOCK = "p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote, pre, .q-text, .choice, .src";
+const elOf = n => n?.nodeType === 1 ? n : n?.parentElement;
+function citesForRange(range, scope) {
+  const all = [...scope.querySelectorAll("a.cite")];
+  const found = new Set(all.filter(a => range.intersectsNode(a)));  // 선택 안에 들어 있는 출처
+  const blocks = new Set([...scope.querySelectorAll(CITE_BLOCK)].filter(b => range.intersectsNode(b)));
+  for (const n of [range.startContainer, range.endContainer]) { const b = elOf(n)?.closest(CITE_BLOCK); if (b && scope.contains(b)) blocks.add(b); }
+  for (const b of blocks) {
+    const own = all.filter(a => a.closest(CITE_BLOCK) === b);
+    if (!own.length && /^T[DH]$/.test(b.tagName)) { b.closest("tr")?.querySelectorAll("a.cite").forEach(a => found.add(a)); continue; } // 표: 같은 행의 출처 칸
+    // 출처는 문장 끝에 붙으므로, 선택이 끝난 뒤 같은 문단에서 처음 나오는 출처 묶음이 그 문장의 출처
+    const after = own.find(a => range.comparePoint(a, 0) > 0);
+    if (after) (after.closest(".cites")?.querySelectorAll("a.cite") ?? [after]).forEach(a => found.add(a));
+  }
+  if (!found.size) {  // 퀴즈·복습 문제: 문제 아래 "출처" 줄
+    for (let e = elOf(range.commonAncestorContainer); e && scope.contains(e); e = e.parentElement) {
+      const s = e.querySelectorAll(".src a.cite"); if (s.length) { s.forEach(a => found.add(a)); break; }
+    }
+  }
+  const seen = new Set();
+  return all.filter(a => found.has(a)).filter(a => { const k = `${a.dataset.name}|${a.dataset.page}|${a.dataset.hint}`; return !seen.has(k) && seen.add(k); });
+}
+const citePop = $("#citePop");
+function hideCitePop() { citePop.hidden = true; }
+function showCitePop() {
+  const sel = getSelection();
+  if (!sel.rangeCount || sel.isCollapsed || !sel.toString().trim()) return hideCitePop();
+  const range = sel.getRangeAt(0);
+  const scope = elOf(range.commonAncestorContainer)?.closest(CITE_SCOPE);
+  if (!scope || elOf(range.commonAncestorContainer).closest("#viewer, input, textarea")) return hideCitePop();
+  const cites = citesForRange(range, scope);
+  citePop.innerHTML = cites.length
+    ? `<div class="cp-h">이 부분이 참조한 강의자료 · 눌러서 원본 보기</div>` +
+      cites.map((a, i) => `<button class="cp-item" data-i="${i}">${esc(a.dataset.full || a.textContent)}</button>`).join("")
+    : `<div class="cp-none">이 부분엔 출처가 달려 있지 않아요. 강의자료에 없는 보충 설명일 수 있어요.</div>`;
+  citePop.insertAdjacentHTML("beforeend", `<button class="cp-ask">${icon("ask")}이 부분 물어보기</button>`);
+  const picked = askPick(range, scope, sel.toString(), cites);
+  citePop.querySelector(".cp-ask").onclick = () => { hideCitePop(); getSelection().removeAllRanges(); openAsk(picked); };
+  citePop.querySelectorAll(".cp-item").forEach(btn => btn.onclick = () => {
+    const a = cites[+btn.dataset.i];
+    document.querySelectorAll("a.cite.on").forEach(x => x.classList.remove("on")); a.classList.add("on");
+    hideCitePop(); openViewer(a.dataset.name, a.dataset.page, a.dataset.hint);
+  });
+  citePop.hidden = false;
+  const rects = range.getClientRects(), r = rects[rects.length - 1] || range.getBoundingClientRect();
+  const w = citePop.offsetWidth, h = citePop.offsetHeight;
+  const left = Math.min(Math.max(16, r.right - w / 2), innerWidth - w - 16);
+  const top = r.bottom + 8 + h > innerHeight - 8 ? Math.max(8, range.getBoundingClientRect().top - h - 8) : r.bottom + 8;
+  citePop.style.left = left + "px"; citePop.style.top = top + "px";
+}
+citePop.addEventListener("mousedown", e => e.preventDefault());  // 팝업을 눌러도 선택이 풀리지 않게
+document.addEventListener("mouseup", e => { if (!citePop.contains(e.target)) setTimeout(showCitePop, 0); });
+document.addEventListener("keyup", e => { if (e.shiftKey && e.key.startsWith("Arrow")) showCitePop(); });
+document.addEventListener("selectionchange", () => { if (getSelection().isCollapsed) hideCitePop(); });
+document.addEventListener("scroll", hideCitePop, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !citePop.hidden) hideCitePop(); });
+
+// F11 = 전체화면 (앱 창이면 pywebview 창 자체, 브라우저로 열었으면 Fullscreen API)
+document.addEventListener("keydown", e => {
+  if (e.key !== "F11") return;
+  e.preventDefault();
+  if (window.pywebview?.api?.toggle_fullscreen) window.pywebview.api.toggle_fullscreen();
+  else if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+});
+
+/* ── 질문 창: 드래그한 부분을 붙여서, 보던 화면(퀴즈·정리 자료)을 떠나지 않고 묻는다 ── */
+// 서버의 따로 된 실행 칸(ask)을 써서 질문하기 화면의 답변과 서로 기다리지 않는다.
+// 대화는 범위(scope)마다 따로: 이 퀴즈 / 이 정리 자료 / 복습 / 질문하기 답변. 다른 범위에서 드래그하면 그 범위의 대화로 바뀌고
+// (보던 대화는 저장된 채 기억해 두었다가 돌아오면 이어감), AI에게도 이 범위 질문만 받게 한다 → 대화가 길게 섞이지 않아 토큰이 준다.
+// subject: 이 창 대화의 과목 / id·log: data/asks에 따로 모아두는 기록 (약점 분석에도 쓰임)
+const AW_NEW = (scope = null) => ({ session: null, quote: null, busy: false, items: 0, subject: null, id: null, log: [], scope });
+let aw = AW_NEW();
+const awByScope = new Map();  // 범위 key → 그 범위에서 하던 대화 (앱을 켜 둔 동안)
+const awTag = o => o && (o.askKey ||= Math.random().toString(36).slice(2, 10));  // 퀴즈·복습마다 하나의 범위
+const AW_WHERE = { stStage: "정리 자료", qzStage: "퀴즈", rvStage: "복습 카드", msgs: "답변", askWin: "질문 창 답변" };
+const AW_CHIPS = ["쉽게 설명해줘", "예시를 들어줘", "왜 그런지 알려줘", "시험엔 어떻게 나와?"];
+function askPick(range, scope, text, cites) {
+  const area = scope.closest("#stStage, #qzStage, #rvStage, #msgs, #askWin");
+  const where = AW_WHERE[area?.id] || "화면";
+  const anc = elOf(range.commonAncestorContainer);
+  const block = anc.closest(CITE_BLOCK);
+  const parts = [];
+  const doc = area?.querySelector("#stDoc");  // 정리 자료: 이 부분이 속한 소제목
+  if (doc && block) {
+    const hs = [...doc.querySelectorAll("h2, h3")].filter(h => h.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (hs.length) parts.push(`소제목: ${hs.at(-1).textContent.trim()}`);
+  }
+  const qt = anc.closest(".sheet")?.querySelector(".q-text");  // 퀴즈·복습: 문제 전체
+  if (qt && !qt.contains(range.commonAncestorContainer)) parts.push(`문제: ${qt.textContent.replace(/\s+/g, " ").trim()}`);
+  const bt = block?.textContent.replace(/\s+/g, " ").trim();
+  if (bt && bt !== text.replace(/\s+/g, " ").trim()) parts.push(`주변 문장: ${bt}`);
+  const id = area?.id;
+  // 왼쪽에서 고른 과목이 아니라, 드래그한 내용이 속한 과목을 기준으로 묻는다
+  const subject = (id === "stStage" && st?.subject) || (id === "qzStage" && qz?.cfg?.subject)
+    || (id === "rvStage" && rv?.queue?.[0]?.card?.subject) || (id === "msgs" && anc.closest(".msg")?.dataset.subj)
+    || (id === "askWin" && aw.subject) || current;
+  const sc = id === "stStage" && st?.doc ? { key: `studio:${st.doc.path}`, label: `정리 자료 · ${st.doc.title}` }
+    : id === "qzStage" && qz ? { key: `quiz:${awTag(qz)}`, label: `퀴즈 · ${qz.title || `${qz.cfg.subject} ${qz.cfg.scope || "전체 범위"}`}` }
+    : id === "rvStage" && rv ? { key: `review:${awTag(rv)}`, label: "복습 카드" }
+    : id === "askWin" ? aw.scope
+    : { key: `chat:${chatId || "new"}`, label: "질문하기 답변" };
+  return { text: text.trim().slice(0, 1500), where, context: parts.join("\n").slice(0, 1200), subject, scope: sc,
+           solving: id === "qzStage" && !!qz && qz.phase === "answer",
+           cites: cites.map(a => a.dataset.full || a.textContent) };
+}
+function awScroll() { const b = $("#awBody"); b.scrollTop = b.scrollHeight; }
+function awRender() {
+  if (!aw.items && !aw.quote) $("#awBody").innerHTML = '<div class="aw-empty">퀴즈·정리 자료·답변에서 문장을 드래그하고<br>「이 부분 물어보기」를 누르면 여기서 물어볼 수 있어요.</div>';
+  $("#awSub").textContent = aw.scope?.label || (aw.quote ? `${aw.quote.where}에서` : "");
+  $("#awSub").title = aw.scope ? `이 창은 ${aw.scope.label}에 대한 질문만 받아요` : "";
+}
+function awSwitch(next) {  // 지금 대화를 기억해 두고 next 대화를 창에 그린다
+  if (aw.scope && aw.items) awByScope.set(aw.scope.key, aw);
+  aw = next;
+  $("#awBody").innerHTML = ""; $("#awChips").hidden = true;
+  aw.log.forEach(awMsg);
+}
+function openAsk(picked) {
+  if (picked.scope && picked.scope.key !== aw.scope?.key) {
+    if (aw.busy) return toast("질문 창 답변이 끝난 뒤에 다른 화면의 내용을 물어볼 수 있어요");
+    awSwitch(awByScope.get(picked.scope.key) || AW_NEW(picked.scope));
+  }
+  $("#askWin").hidden = false;
+  if (!aw.items) $("#awBody").innerHTML = "";
+  $("#awBody").querySelector(".aw-quote.pending")?.remove();  // 아직 안 보낸 인용은 새 인용으로 바꾼다
+  aw.quote = picked;
+  if (picked.subject) aw.subject = picked.subject;
+  const q = document.createElement("div"); q.className = "aw-quote pending";
+  q.innerHTML = `<small>${esc(picked.where)}에서 고른 부분</small>`; q.append(picked.text);
+  $("#awBody").append(q);
+  $("#awChips").innerHTML = AW_CHIPS.map(c => `<button type="button">${esc(c)}</button>`).join("");
+  $("#awChips").querySelectorAll("button").forEach(btn => btn.onclick = () => askSend(btn.textContent));
+  $("#awChips").hidden = false;
+  awRender(); awScroll(); $("#awInput").focus();
+}
+function closeAsk() { $("#askWin").hidden = true; }
+async function saveAsk(me) {  // 답을 받을 때마다 data/asks에 저장 (질문하기 대화와 따로)
+  if (!me.log.some(m => m.role === "user")) return;
+  try {
+    const r = await (await api("/api/asks/save", { method: "POST", body: JSON.stringify({ id: me.id, subject: me.subject || current, session_id: me.session, messages: me.log, scope: me.scope }) })).json();
+    me.id = r.id;
+  } catch (e) { toast("질문 창 대화를 기록하지 못했어요: " + e.message); }
+}
+function awMsg(m) {  // 저장된 질문 창 대화를 다시 그린다
+  const body = $("#awBody");
+  if (m.quote) { const q = document.createElement("div"); q.className = "aw-quote"; q.innerHTML = `<small>${esc(m.quote.where)}에서 고른 부분</small>`; q.append(m.quote.text); body.append(q); }
+  const d = document.createElement("div");
+  if (m.role === "user") { d.className = "aw-user"; d.textContent = m.text; }
+  else { d.className = "aw-bot bubble md"; d.innerHTML = md(m.text); }
+  body.append(d);
+}
+async function openAskRecord(id) {  // 대화 기록 → 질문 창 탭에서 열면 그 대화를 질문 창에 불러와 이어간다
+  if (aw.busy) return toast("질문 창 답변이 끝난 뒤에 열 수 있어요");
+  let rec;
+  try { rec = await (await api(`/api/asks/get?id=${id}`)).json(); } catch (e) { return toast(e.message); }
+  const next = { ...AW_NEW(rec.scope || null), session: rec.session_id || null, subject: rec.subject || null, id: rec.id, log: rec.messages || [] };
+  next.items = next.log.filter(m => m.role === "user").length;
+  closeHistory();
+  awSwitch(next);
+  $("#askWin").hidden = false; awRender(); awScroll(); $("#awInput").focus();
+}
+function resetAsk() {  // 「새 대화」: 지금 대화는 이미 답마다 저장돼 있다 → 같은 범위에서 빈 대화로
+  if (aw.busy) api("/api/stop", { method: "POST", body: JSON.stringify({ kind: "ask" }) });
+  const had = aw.items > 0, scope = aw.scope;
+  if (scope) awByScope.delete(scope.key);
+  aw = AW_NEW(scope);
+  $("#awBody").innerHTML = ""; $("#awChips").hidden = true; awRender(); $("#awInput").focus();
+  if (had) toast("이전 대화는 대화 기록 → 질문 창에 저장했어요");
+}
+function askMessage(q) {
+  const quote = aw.quote, subject = quote?.subject || aw.subject || current;
+  let m = subject ? `[현재 과목: ${subject}]\n` : "";
+  if (aw.scope) m += `[질문 창 범위: ${aw.scope.label} — 이 범위에 대한 질문만 답한다. 관련 없는 질문이면 한 줄로 "질문하기에서 물어봐 주세요"라고만 답한다.]\n`;
+  const solving = quote ? quote.solving : aw.scope?.key.startsWith("quiz:") && qz?.phase === "answer";
+  if (!quote) return m + (solving ? "학생은 아직 문제를 푸는 중이다. 정답은 말하지 말고 힌트로만 돕는다 (답을 달라고 하면 그때).\n" : "") + q;
+  m += `[질문 창 — 학생이 ${quote.where}에서 드래그한 부분에 대해 묻는다. 답은 핵심 위주로 짧게(10줄 안팎).]\n`;
+  m += `드래그한 부분: «${quote.text}»\n`;
+  if (quote.context) m += `${quote.context}\n`;
+  if (quote.cites.length) m += `이 부분의 출처: ${quote.cites.join(", ")}\n`;
+  if (quote.solving) m += "학생은 아직 이 문제를 푸는 중이다. 정답이나 정답 보기를 직접 말하지 말고 개념 설명과 힌트로만 돕는다. 학생이 답을 달라고 하면 그때 알려준다.\n";
+  return m + `질문: ${q}`;
+}
+async function askSend(text) {
+  const q = (text ?? $("#awInput").value).trim();
+  if (!q || aw.busy) return;
+  const inp = $("#awInput"); inp.value = ""; inp.style.height = "auto";
+  const message = askMessage(q), quote = aw.quote;
+  aw.log.push({ role: "user", text: q, ...(quote ? { quote: { where: quote.where, text: quote.text } } : {}) });
+  const body = $("#awBody");
+  if (!aw.items && !aw.quote) body.innerHTML = "";
+  body.querySelector(".aw-quote.pending")?.classList.remove("pending");
+  aw.quote = null; aw.items++; $("#awChips").hidden = true; awRender();
+  const u = document.createElement("div"); u.className = "aw-user"; u.textContent = q; body.append(u);
+  const bot = document.createElement("div"); bot.className = "aw-bot bubble md";
+  const tools = document.createElement("div"); tools.className = "tools";
+  const out = document.createElement("div");
+  const typing = document.createElement("div"); typing.className = "typing"; typing.textContent = "생각하는 중";
+  bot.append(tools, out, typing); body.append(bot); awScroll();
+  aw.busy = true; $("#awSend").innerHTML = icon("stop"); $("#awSend").title = "멈추기";
+  const mine = aw;  // 도중에 「새로 묻기」를 누르면 이 답변은 버린다
+  let acc = "", raf = 0;
+  const paint = () => { raf = 0; const stick = body.scrollHeight - body.scrollTop - body.clientHeight < 80; out.innerHTML = md(acc); if (stick) awScroll(); };
+  const err = msg => { const e = document.createElement("div"); e.className = "err"; e.textContent = msg; bot.append(e); };
+  try {
+    const res = await api("/api/chat", { method: "POST", stream: true, body: JSON.stringify({ message, session_id: aw.session, slot: "ask" }) });
+    if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error; } catch {} throw new Error(m); }
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true }); let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        if (!line.trim()) continue;
+        const ev = JSON.parse(line);
+        if (ev.type === "text") { acc += ev.delta; typing.textContent = "쓰는 중"; if (!raf) raf = requestAnimationFrame(paint); }
+        else if (ev.type === "tool") { const t = document.createElement("span"); t.className = "tool"; t.textContent = ev.label; tools.append(t); typing.textContent = ev.label; }
+        else if ((ev.type === "session" || ev.type === "done") && ev.session_id && mine === aw) aw.session = ev.session_id;
+        else if (ev.type === "error") err(ev.message);
+      }
+    }
+  } catch (e) { err(errText("답을 받지 못했어요: ", e)); }
+  if (mine !== aw) return;
+  if (!acc && !bot.querySelector(".err") && !navigator.onLine) err(OFFLINE);
+  typing.remove(); paint(); if (!tools.children.length) tools.remove();
+  if (!acc && !bot.querySelector(".err")) out.innerHTML = '<span class="typing" style="animation:none">(멈췄어요)</span>';
+  aw.log.push({ role: "bot", text: acc || (bot.querySelector(".err") ? "(오류)" : "(멈췄어요)") });
+  saveAsk(aw);
+  aw.busy = false; $("#awSend").innerHTML = icon("send"); $("#awSend").title = "보내기 (Enter)";
+  if (!$("#askWin").hidden) $("#awInput").focus();
+}
+$("#awSend").innerHTML = icon("send");
+$("#awSend").onclick = () => aw.busy ? api("/api/stop", { method: "POST", body: JSON.stringify({ kind: "ask" }) }) : askSend();
+$("#awClose").onclick = closeAsk;
+$("#awNew").onclick = () => { resetAsk(); $("#awSend").innerHTML = icon("send"); };
+$("#awInput").addEventListener("input", e => { e.target.style.height = "auto"; e.target.style.height = Math.min(e.target.scrollHeight, 120) + "px"; });
+$("#awInput").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); askSend(); } });
+// 질문 창 안에서 누른 키는 뒤 화면(퀴즈 단축키·Esc로 나가기)에 넘기지 않는다
+$("#askWin").addEventListener("keydown", e => {
+  if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); closeAsk(); }
+  e.stopPropagation();
+});
+// 머리줄을 끌어서 옮기기
+$("#awHead").addEventListener("pointerdown", e => {
+  if (e.target.closest("button")) return;
+  const win = $("#askWin"), r = win.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+  win.style.right = win.style.bottom = "auto"; win.style.left = r.left + "px"; win.style.top = r.top + "px";
+  const move = ev => {
+    win.style.left = Math.min(Math.max(0, ev.clientX - dx), innerWidth - 80) + "px";
+    win.style.top = Math.min(Math.max(0, ev.clientY - dy), innerHeight - 46) + "px";
+  };
+  const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
+  addEventListener("pointermove", move); addEventListener("pointerup", up);
+});
+awRender();

@@ -1,0 +1,36 @@
+/* 출처 보기 패널 */
+/* ── 출처 보기 패널 ── */
+#viewer { width: min(42vw, 760px); min-width: 360px; flex-shrink: 0; border-left: 1px solid var(--rule); background: var(--surface); display: flex; flex-direction: column; }
+#viewer[hidden] { display: none; }
+.vw-head { display: flex; align-items: center; gap: 4px; height: 58px; padding: 0 10px 0 18px; border-bottom: 1px solid var(--rule); flex-shrink: 0; }
+.vw-title { flex: 1; min-width: 0; font-weight: 650; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vw-ctrl { display: flex; align-items: center; gap: 0; font-size: 13px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; margin-right: 6px; }
+.vw-ctrl span { min-width: 64px; text-align: center; }
+.vw-body { flex: 1; overflow: auto; padding: 18px; background: var(--bg); }
+.vw-img { display: block; width: 100%; height: auto; border-radius: 4px; box-shadow: 0 0 0 1px var(--rule), 0 4px 16px rgba(20,28,45,.08); background: #fff; cursor: zoom-in; }
+.vw-img.fitp { width: auto; max-width: 100%; max-height: var(--vw-h, 80vh); margin: 0 auto; }
+.vw-img.zoomed { max-width: none; cursor: grab; touch-action: none; user-select: none; }
+.vw-body.panning, .vw-body.panning .vw-img { cursor: grabbing; }
+.vw-text { font-size: calc(14px * var(--vw-font, 1)); }
+.vw-zoom { display: flex; align-items: center; margin-right: 2px; }
+.vw-zlabel { min-width: 58px; height: 30px; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: 12.5px var(--sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.vw-zlabel:hover { background: var(--sunk); color: var(--ink); }
+#viewer:not(.big) .vw-fit { display: none; }  /* 옆 패널은 좁아서: 가운데 배율 글자를 누르면 폭/쪽 맞춤 전환 */
+/* 크게 보기: 화면 가운데 큰 창 + 어두운 배경 */
+#vwShade { position: fixed; inset: 0; z-index: 29; background: var(--backdrop, rgba(0,0,0,.55)); backdrop-filter: blur(3px); }
+#vwShade[hidden] { display: none; }
+#viewer.big { position: fixed; z-index: 30; inset: 3vh max(3vw, calc((100vw - 1240px) / 2)); width: auto; min-width: 0;
+  border: 1px solid var(--rule-strong); border-radius: 14px; overflow: hidden; box-shadow: var(--float); }
+#viewer.big .vw-body { padding: 22px 28px; }
+#viewer.big .vw-text, #viewer.big .vw-note, #viewer.big .vw-sec-title { max-width: 900px; margin-left: auto; margin-right: auto; }
+.vw-msg { color: var(--muted); text-align: center; padding: 48px 10px; font-size: 14px; }
+.vw-note { font-size: 12.5px; color: var(--muted); margin: 0 0 14px; }
+.vw-sec-title { font-weight: 700; margin-bottom: 8px; font-size: 14.5px; }
+.vw-sec-title.sub { font-weight: 600; color: var(--muted); font-size: 13px; margin: 18px 0 6px; }
+.vw-text { background: var(--surface); border-radius: 8px; padding: 14px 16px; font-size: 14px; box-shadow: 0 0 0 1px var(--rule); }
+.vw-text.vw-target { box-shadow: 0 0 0 2px var(--hl-strong); }
+@media (max-width: 1180px) { body.viewing:not(.vw-big) > #side { display: none; } }  /* 넓은 화면에선 사이드바(자료 목록)를 남겨둔다 */
+@media (max-width: 1000px) {
+  #viewer.big { inset: 8px; }
+  #viewer:not(.big) { position: fixed; inset: 0 0 0 auto; width: min(100vw, 620px); min-width: 0; z-index: 5; box-shadow: var(--float); }
+}

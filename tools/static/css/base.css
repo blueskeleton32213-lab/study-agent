@@ -1,0 +1,89 @@
+/* 공통 바탕: 색 변수·글꼴·버튼 */
+/* ─────────────────────────────────────────────────────────────
+   학습 튜터 — "밤샘 공부 책상" (다크 집중 모드)
+   짙은 남색 바탕에 민트(정보·출처)와 보라(행동) 두 가지 빛. 문제·문서 제목은 명조.
+   문제·문서 제목은 시험지처럼 명조, 채점은 빨간 펜.
+   ───────────────────────────────────────────────────────────── */
+/* "밤샘 공부 책상" — 짙은 남색 바탕에 두 가지 빛.
+   민트 = 정보(출처·진행·오늘 할 일), 보라 = 행동(버튼·선택·포커스). 항상 다크. */
+:root {
+  --bg: #0A0F1F;        /* 바탕: 밤 */
+  --surface: #131A31;   /* 카드·답안지 */
+  --raised: #182040;    /* 떠 있는 면·호버 */
+  --sunk: #0D1326;      /* 사이드바 */
+  --rule: #1F2847;      /* 구분선 */
+  --rule-strong: #2C3762;
+  --edge: rgba(255, 255, 255, .06); /* 카드 위쪽의 얇은 빛 테두리 */
+  --ink: #E6EAF6;
+  --ink-2: #B3BBD6;
+  --muted: #8A93B4;
+  --pen: #9B8CFF;       /* 보라 빛: 행동 */
+  --pen-hover: #B0A4FF;
+  --pen-soft: rgba(155, 140, 255, .14);
+  --pen-ink: #0A0F1F;
+  --pen-glow: 0 0 0 1px rgba(155, 140, 255, .55), 0 6px 22px rgba(155, 140, 255, .32);
+  --hl: #5EEAD4;        /* 민트 빛: 정보·출처 */
+  --hl-soft: rgba(94, 234, 212, .12);
+  --hl-strong: rgba(94, 234, 212, .55);
+  --red: #FB7185;
+  --red-soft: rgba(251, 113, 133, .13);
+  --green: #4ADE80;
+  --green-soft: rgba(74, 222, 128, .12);
+  --amber: #FBBF24;
+  --amber-soft: rgba(251, 191, 36, .12);
+  --code: #1A2242;
+  --float: 0 24px 60px rgba(0, 0, 0, .55), 0 0 0 1px var(--rule-strong);
+  --sans: "Pretendard Variable", Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  --serif: "Noto Serif KR", "Batang", "AppleMyungjo", serif;
+  /* 빛 효과용 (아래 "빛과 깊이"에서 사용) */
+  --violet-rgb: 155, 140, 255; --mint-rgb: 94, 234, 212; --green-rgb: 74, 222, 128; --rose-rgb: 251, 113, 133;
+  --hi-rgb: 255, 255, 255; --hi: #FFFFFF; --on-hl: #0A0F1F;
+  --side-top: #0F1630; --bar-bg: rgba(13, 19, 38, .88); --vw-bg: #070B17; --backdrop: rgba(4, 6, 14, .7);
+  --sheet-shadow: 0 20px 50px rgba(0, 0, 0, .35); --img-shadow: 0 10px 40px rgba(0, 0, 0, .5);
+  color-scheme: dark;
+}
+/* 낮 모드: 같은 두 가지 빛(보라 = 행동, 민트 = 정보)을 밝은 바탕에 맞게 */
+:root[data-theme="day"] {
+  --bg: #F5F6FB; --surface: #FFFFFF; --raised: #F0F2F9; --sunk: #ECEEF6;
+  --rule: #E2E5F0; --rule-strong: #CDD2E3; --edge: rgba(255, 255, 255, .9);
+  --ink: #151A2E; --ink-2: #454C68; --muted: #737A97;
+  --pen: #6B5BEF; --pen-hover: #5A49E3; --pen-soft: rgba(107, 91, 239, .10); --pen-ink: #FFFFFF;
+  --pen-glow: 0 0 0 1px rgba(107, 91, 239, .45), 0 6px 18px rgba(107, 91, 239, .28);
+  --hl: #0D9488; --hl-soft: rgba(20, 184, 166, .12); --hl-strong: rgba(13, 148, 136, .5);
+  --red: #E11D48; --red-soft: rgba(225, 29, 72, .08);
+  --green: #16A34A; --green-soft: rgba(22, 163, 74, .09);
+  --amber: #B45309; --amber-soft: rgba(217, 119, 6, .10);
+  --code: #EEF0F7;
+  --float: 0 24px 60px rgba(30, 40, 80, .18), 0 0 0 1px var(--rule);
+  --violet-rgb: 107, 91, 239; --mint-rgb: 20, 184, 166; --green-rgb: 22, 163, 74; --rose-rgb: 225, 29, 72;
+  --hi-rgb: 21, 26, 46; --hi: #0E1222; --on-hl: #FFFFFF;
+  --side-top: #EEF0FB; --bar-bg: rgba(255, 255, 255, .88); --vw-bg: #E7EAF3; --backdrop: rgba(20, 26, 46, .32);
+  --sheet-shadow: 0 1px 2px rgba(30, 40, 80, .05), 0 12px 32px rgba(30, 40, 80, .08); --img-shadow: 0 6px 24px rgba(30, 40, 80, .16);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.7 var(--sans); display: flex; overflow: hidden;
+  -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 0; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+button:disabled { opacity: .4; cursor: default; }
+:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; border-radius: 6px; }
+svg.i { width: 18px; height: 18px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+kbd { font: 500 11px/1 var(--sans); color: inherit; opacity: .6; border: 1px solid currentColor; border-radius: 4px; padding: 2px 5px; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--rule-strong); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ── 버튼 (모든 화면 공통) ── */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 14px;
+  border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--ink); background: var(--surface); border: 1px solid var(--rule-strong); white-space: nowrap; }
+.btn:hover:not(:disabled) { border-color: var(--ink-2); }
+.btn.primary { background: var(--pen); color: var(--pen-ink); border-color: var(--pen); }
+.btn.primary:hover:not(:disabled) { background: var(--pen-hover); border-color: var(--pen-hover); }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--ink-2); padding: 0 10px; }
+.btn.ghost:hover:not(:disabled) { background: var(--sunk); color: var(--ink); }
+.btn.danger:hover:not(:disabled) { color: var(--red); border-color: var(--red); }
+.btn kbd { margin-left: 2px; }
+.icon-btn { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); flex-shrink: 0; }
+.icon-btn:hover:not(:disabled) { background: var(--sunk); color: var(--ink); }
