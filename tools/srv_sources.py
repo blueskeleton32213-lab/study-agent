@@ -84,7 +84,8 @@ def source_info(name: str, subject: str | None) -> dict:
 def clip_region(rel: str, page: int, rect: list[float]) -> dict:
     """원본 보기 PDF 쪽에서 잡은 영역(쪽 크기 대비 0~1 비율 [x0, y0, x1, y1])의 글자와 그림.
     글자는 PDF 글자층에서(스캔본이면 비어 있음), 그림은 수식·그래프도 볼 수 있게 PNG로 저장한다.
-    돌려주는 값: text(최대 1500자), image(절대 경로, AI가 Read로 봄), png(화면 미리보기용 base64)"""
+    돌려주는 값: text(최대 1500자), image(절대 경로, AI가 Read로 봄), png(화면 미리보기용 base64),
+    keep(저장용 120dpi JPG 이름 — 질문을 보내면 질문 창 기록과 함께 data/asks/img로 옮겨 다시 열어도 보이게)"""
     import base64
     import hashlib
 
@@ -102,13 +103,16 @@ def clip_region(rel: str, page: int, rect: list[float]) -> dict:
         text = re.sub(r"[ \t]+\n", "\n", p.get_text("text", clip=clip)).strip()
         pix = p.get_pixmap(dpi=200, clip=clip)
         png = pix.tobytes("png")
+        small = p.get_pixmap(dpi=120, clip=clip).tobytes("jpg", jpg_quality=75)  # 저장된 대화에 남길 그림 (작게)
     key = hashlib.sha1(f"{rel}|{page}|{x0:.4f},{y0:.4f},{x1:.4f},{y1:.4f}".encode()).hexdigest()[:12]
     out = CLIPS / f"{key}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(png)
-    for old in sorted(CLIPS.glob("*.png"), key=lambda f: f.stat().st_mtime)[:-200]:  # 최근 200개만 남김
-        old.unlink(missing_ok=True)
-    return {"text": text[:1500], "image": str(out),  # AI의 Read는 절대 경로를 받는다
+    out.with_suffix(".jpg").write_bytes(small)
+    for ext in ("*.png", "*.jpg"):  # 최근 200개만 남김 (보낸 질문의 그림은 data/asks/img에 따로 있음)
+        for old in sorted(CLIPS.glob(ext), key=lambda f: f.stat().st_mtime)[:-200]:
+            old.unlink(missing_ok=True)
+    return {"text": text[:1500], "image": str(out), "keep": f"{key}.jpg",  # AI의 Read는 절대 경로를 받는다
             "png": base64.b64encode(png).decode(), "name": src.name, "page": page}
 
 

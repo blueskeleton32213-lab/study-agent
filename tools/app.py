@@ -63,6 +63,7 @@ from srv_quiz import (  # noqa: E402
 )
 from srv_records import (  # noqa: E402
     TALKS,
+    ask_img_path,
     chat_list,
     chat_path,
     chat_save,
@@ -71,6 +72,7 @@ from srv_records import (  # noqa: E402
     record_path,
     review_list,
     review_save,
+    unused_ask_imgs,
     write_record,
 )
 from srv_sources import (  # noqa: E402
@@ -235,6 +237,19 @@ class Handler(BaseHTTPRequestHandler):
         """/api/weak/log — /weak 요청에 붙여 보낼 공부 기록 (앱의 Claude가 스크립트를 따로 돌리지 않게)"""
         import studylog
         self._json({"log": studylog.render(parse_qs(urlparse(self.path).query).get("subject", [""])[0])})
+
+    def _get_askimg(self, path):
+        """/api/askimg — 저장된 질문 창 대화의 영역 질문 그림"""
+        try:
+            body = ask_img_path(parse_qs(urlparse(self.path).query).get("name", [""])[0]).read_bytes()
+        except (ValueError, OSError):
+            return self._json({"error": "그림을 찾을 수 없어요"}, 404)
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "private, max-age=86400")
+        self.end_headers()
+        self.wfile.write(body)
 
     def _get_chats_get(self, path):
         """/api/chats/get · /api/asks/get"""
@@ -495,7 +510,8 @@ class Handler(BaseHTTPRequestHandler):
     def _post_talk_delete(self, url):
         """/api/chats/delete · /api/asks/delete"""
         talk = url.path.split("/")[2]  # chats(질문하기) 또는 asks(질문 창)
-        recycle([chat_path(json.loads(self._body())["id"], TALKS[talk])])
+        p = chat_path(json.loads(self._body())["id"], TALKS[talk])
+        recycle([p, *(unused_ask_imgs(p) if talk == "asks" else [])])  # 질문 창: 그 대화만 쓰던 영역 질문 그림도
         return self._json({"ok": True})
 
     def _post_quizzes_save(self, url):
@@ -873,6 +889,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/weak/log": _get_weak_log,
         "/api/chats/get": _get_chats_get,
         "/api/asks/get": _get_chats_get,
+        "/api/askimg": _get_askimg,
         "/api/plan": _get_plan,
         "/api/plans/all": _get_plans_all,
         "/api/plans": _get_plans,

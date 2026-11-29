@@ -173,7 +173,7 @@ async function vwSelEnd(e) {
   catch (err) { return toast("그 부분을 가져오지 못했어요: " + err.message); }
   openAsk({ text: c.text || "(글자가 없는 그림·수식 부분)", where: "원본 보기", context: "", subject: info.path.split("/")[0], solving: false,
             scope: { key: `viewer:${info.path}`, label: `원본 · ${info.name}` }, cites: [`${info.name} p.${page}`],
-            image: c.image, png: c.png });
+            image: c.image, png: c.png, keep: c.keep });
 }
 $("#vwAsk").onclick = () => setVwSel(!vwSel);
 

@@ -228,7 +228,7 @@ function openAsk(picked) {
   const q = document.createElement("div"); q.className = "aw-quote pending";
   const at = picked.where === "원본 보기" && picked.cites?.length ? ` · ${esc(picked.cites[0])}` : "";
   q.innerHTML = `<small>${esc(picked.where)}에서 고른 부분${at}</small>`;
-  // 영역 질문 그림은 화면에만 (저장된 대화 data/asks에는 글자만 남아서, 다시 열면 그림 대신 글자·안내 문구가 보인다)
+  // 영역 질문 그림: 지금은 base64 미리보기, 보내면 저장용 그림 이름(keep)이 기록에 남아 다시 열어도 보인다
   if (picked.png) { const im = new Image(); im.className = "aw-clip"; im.src = `data:image/png;base64,${picked.png}`; im.alt = "잡은 부분"; q.append(im); }
   else q.append(picked.text);
   $("#awBody").append(q);
@@ -247,7 +247,14 @@ async function saveAsk(me) {  // 답을 받을 때마다 data/asks에 저장 (�
 }
 function awMsg(m) {  // 저장된 질문 창 대화를 다시 그린다
   const body = $("#awBody");
-  if (m.quote) { const q = document.createElement("div"); q.className = "aw-quote"; q.innerHTML = `<small>${esc(m.quote.where)}에서 고른 부분</small>`; q.append(m.quote.text); body.append(q); }
+  if (m.quote) {
+    const q = document.createElement("div"); q.className = "aw-quote"; q.innerHTML = `<small>${esc(m.quote.where)}에서 고른 부분</small>`;
+    if (m.quote.img) {  // 영역 질문: 저장해 둔 그림 (못 불러오면 글자로)
+      const im = new Image(); im.className = "aw-clip"; im.alt = "잡은 부분"; im.src = `/api/askimg?name=${encodeURIComponent(m.quote.img)}`;
+      im.onerror = () => im.replaceWith(m.quote.text); q.append(im);
+    } else q.append(m.quote.text);
+    body.append(q);
+  }
   const d = document.createElement("div");
   if (m.role === "user") { d.className = "aw-user"; d.textContent = m.text; }
   else { d.className = "aw-bot bubble md"; d.innerHTML = md(m.text); }
@@ -293,7 +300,7 @@ async function askSend(text) {
   if (!q || aw.busy) return;
   const inp = $("#awInput"); inp.value = ""; inp.style.height = "auto";
   const message = askMessage(q), quote = aw.quote;
-  aw.log.push({ role: "user", text: q, ...(quote ? { quote: { where: quote.where, text: quote.text } } : {}) });
+  aw.log.push({ role: "user", text: q, ...(quote ? { quote: { where: quote.where, text: quote.text, ...(quote.keep ? { img: quote.keep } : {}) } } : {}) });
   const body = $("#awBody");
   if (!aw.items && !aw.quote) body.innerHTML = "";
   body.querySelector(".aw-quote.pending")?.classList.remove("pending");

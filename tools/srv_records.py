@@ -16,6 +16,50 @@ CHATS = ROOT / "data" / "chats"
 ASKS = ROOT / "data" / "asks"  # 질문 창(드래그해서 묻기) 대화는 따로 모은다. 같은 모양 + 사용자 메시지에 quote(드래그한 부분)
 TALKS = {"chats": CHATS, "asks": ASKS}  # /api/chats/*, /api/asks/* 가 같은 코드를 쓴다
 CHAT_ID = re.compile(r"^[0-9a-f]{32}$")
+# 질문 창 영역 질문 그림: 잡을 때 cache/clips/<이름>.jpg → 질문을 저장할 때 data/asks/img/<이름>.jpg (OneDrive로 같이 넘어감)
+ASK_IMG = ASKS / "img"
+CLIPS = ROOT / "cache" / "clips"
+IMG_NAME = re.compile(r"^[0-9a-f]{12}\.jpg$")
+
+
+def ask_img_path(name: str) -> Path:
+    if not IMG_NAME.match(name or ""):
+        raise ValueError("잘못된 그림 이름이에요")
+    return ASK_IMG / name
+
+
+def keep_ask_img(name: str) -> str | None:
+    """보낸 질문의 그림을 기록 쪽으로 옮겨 둔다 (이미 있으면 그대로). 그림을 못 찾으면 None"""
+    try:
+        dst = ask_img_path(name)
+    except ValueError:
+        return None
+    if not dst.exists():
+        src = CLIPS / name
+        if not src.exists():
+            return None
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(src.read_bytes())
+    return name
+
+
+def ask_imgs(rec: dict) -> set[str]:
+    return {m["quote"]["img"] for m in rec.get("messages", []) if isinstance(m.get("quote"), dict) and m["quote"].get("img")}
+
+
+def unused_ask_imgs(path: Path) -> list[Path]:
+    """이 질문 창 기록을 지우면 더는 아무 기록도 안 쓰는 그림들 (같은 영역을 다른 대화에서도 물었으면 남김)"""
+    try:
+        mine = ask_imgs(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, json.JSONDecodeError):
+        return []
+    for f in ASKS.glob("*.json"):
+        if f != path and mine:
+            try:
+                mine -= ask_imgs(json.loads(f.read_text(encoding="utf-8")))
+            except (OSError, json.JSONDecodeError):
+                continue
+    return [ASK_IMG / n for n in mine if (ASK_IMG / n).exists()]
 
 
 def chat_path(cid: str, base: Path = CHATS) -> Path:
@@ -47,6 +91,9 @@ def chat_save(data: dict, base: Path = CHATS) -> dict:
         q = m.get("quote")
         if isinstance(q, dict) and q.get("text"):  # 질문 창: 어디서 어떤 부분을 드래그해서 물었는지
             r["quote"] = {"where": str(q.get("where", ""))[:40], "text": str(q["text"])[:1500]}
+            img = keep_ask_img(str(q.get("img", ""))) if base == ASKS and q.get("img") else None
+            if img:  # 원본 보기 영역 질문: 잡은 그림 (다시 열어도 보이게)
+                r["quote"]["img"] = img
         return r
     msgs = [keep(m) for m in data.get("messages", []) if m.get("role") in ("user", "bot", "notice")]
     if not msgs:
