@@ -409,6 +409,9 @@ document.addEventListener("keydown", e => {
   closePlan();
 });
 
+// 사이드바 맨 위 '학습 튜터' 로고: 어디서든 모든 과목 달력으로 (계획표를 보고 있으면 달력 탭으로)
+$("#brandHome").onclick = () => { if (!pv) return openPlan(); if (pv.mode !== "cal") setPlanMode("cal"); };
+
 // 처음 화면 '오늘 할 일' + 사이드바 계획표 옆 숫자 (오늘 안 한 칸)
 async function loadTodayPlans() {
   let plans;

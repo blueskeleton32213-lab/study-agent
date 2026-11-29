@@ -3,6 +3,11 @@
 #side { width: 244px; flex-shrink: 0; background: var(--sunk); border-right: 1px solid var(--rule); display: flex; flex-direction: column; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 18px 20px 14px; font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
 .brand svg { width: 26px; height: 26px; }
+/* 로고 + 이름 = 계획표 달력으로 가는 버튼 */
+.brand-home { display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: 8px; }
+.brand-home:hover svg { filter: brightness(1.15); }
+.brand-home:hover .brand-name { color: var(--pen); }
+.brand-home:focus-visible { outline: 2px solid var(--pen); outline-offset: 3px; }
 .nav { display: flex; flex-direction: column; gap: 1px; padding: 0 10px 12px; }
 .nav-item { display: flex; align-items: center; gap: 11px; height: 38px; padding: 0 12px; border-radius: 8px; color: var(--ink-2); font-size: 14.5px; font-weight: 500; text-align: left; }
 .nav-item:hover:not(:disabled) { background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--ink); }
