@@ -352,9 +352,13 @@ function renderCalendar() {
     if (!ts.length && !isExam) return "";
     all.push(...ts);
     const review = p.reviewDays.includes(c.sel);
-    return `<div class="cal-sub" style="--c:${subjColor(p.subject)}">
-      <div class="hd"><i></i>${esc(p.subject)}${isExam ? '<span class="pv-tag rv">시험 날</span>' : review ? '<span class="pv-tag rv">시험 직전 정리</span>' : ""}
-        <span class="meta">${p.dday ? `D-${p.dday}` : "D-day"}</span><button class="btn ghost" data-subj="${esc(p.subject)}">과목 계획 보기</button></div>
+    const folded = calFolds().includes(p.subject), undone = ts.filter(t => !t.done).length;
+    const tag = isExam ? '<span class="pv-tag rv">시험 날</span>' : review ? '<span class="pv-tag rv">시험 직전 정리</span>' : "";
+    const left = ts.length ? ` · ${undone ? `${undone}칸 남음` : "다 했어요"}` : "";
+    return `<div class="cal-sub${folded ? " folded" : ""}" style="--c:${subjColor(p.subject)}">
+      ${ts.length ? `<div class="hd" data-fold="${esc(p.subject)}" role="button" tabindex="0" aria-expanded="${!folded}" title="눌러서 접기·펴기">
+        <span class="fold">${icon("down", 15)}</span>` : '<div class="hd">'}<i></i>${esc(p.subject)}${tag}
+        <span class="meta">${p.dday ? `D-${p.dday}` : "D-day"}${left}</span><button class="btn ghost" data-subj="${esc(p.subject)}">과목 계획 보기</button></div>
       ${ts.length ? `<div class="pv-list">${ts.map(t => taskRow(t, { subject: p.subject })).join("")}</div>` : ""}
     </div>`;
   }).join("");
@@ -372,8 +376,22 @@ function renderCalendar() {
   bindCalendar();
   bindTasks($("#pvStage .cal-detail"), all, null);
 }
+// 고른 날 자세히의 과목 묶음 접기·펴기 (사이드바 과목처럼). 접은 과목은 다음에 열어도 접힌 채 (store "calFold")
+const calFolds = () => store.get("calFold", []);
+function toggleCalFold(hd) {
+  const sub = hd.dataset.fold, set = new Set(calFolds());
+  if (!set.delete(sub)) set.add(sub);
+  store.set("calFold", [...set]);
+  const folded = set.has(sub);
+  hd.closest(".cal-sub").classList.toggle("folded", folded);
+  hd.setAttribute("aria-expanded", !folded);
+}
 function bindCalendar() {
   const st = $("#pvStage");
+  st.querySelectorAll(".cal-sub [data-fold]").forEach(hd => {
+    hd.onclick = e => { if (!e.target.closest("button")) toggleCalFold(hd); };
+    hd.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && e.target === hd) { e.preventDefault(); toggleCalFold(hd); } };
+  });
   st.querySelectorAll(".cal-cell").forEach(b => b.onclick = () => {
     pv.cal.sel = b.dataset.d; const top = st.scrollTop; renderCalendar(); st.scrollTop = top;
   });

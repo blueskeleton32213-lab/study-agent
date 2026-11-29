@@ -101,6 +101,12 @@ main.planning #chat, main.planning .composer { display: none; }
 .cal-sub .hd i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
 .cal-sub .hd .btn { margin-left: auto; height: 28px; font-size: 12.5px; }
 .cal-sub .pv-list { border-top: 1px solid var(--rule); }
+.cal-sub .hd[data-fold] { cursor: pointer; border-radius: 8px; margin: 0 -6px; padding: 6px; user-select: none; }
+.cal-sub .hd[data-fold]:hover { background: var(--sunk); }
+.cal-sub .hd[data-fold]:focus-visible { outline: 2px solid var(--pen); outline-offset: -2px; }
+.cal-sub .hd .fold { display: inline-flex; color: var(--muted); transition: transform .15s; }
+.cal-sub.folded .hd .fold { transform: rotate(-90deg); }
+.cal-sub.folded .pv-list { display: none; }
 @media (max-width: 760px) {
   #planv .st-top-title { display: none; }
   .cal-cell { min-height: 62px; padding: 4px 3px; gap: 2px; }
