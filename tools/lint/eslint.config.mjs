@@ -27,7 +27,8 @@ const own = Object.fromEntries(files.map(f => [f, topDecls(path.join(JS_DIR, f))
 const others = f => Object.fromEntries(files.filter(g => g !== f).flatMap(g => own[g]).filter(n => !own[f].includes(n)).map(n => [n, "writable"]));
 const vendor = Object.fromEntries(R.js_vendor_globals.map(n => [n, "readonly"]));
 
-const LOOP = ":matches(ForStatement, ForOfStatement, ForInStatement, WhileStatement, DoWhileStatement)";
+// 코드에 적어 둔 작은 목록을 도는 for…of([…])는 반복이라기보다 몇 줄을 줄여 쓴 것이라 뺀다
+const LOOP = ":matches(ForStatement, ForOfStatement:not([right.type='ArrayExpression']), ForInStatement, WhileStatement, DoWhileStatement)";
 const inLoop = (sel, msg) => ({ selector: `${LOOP} > :matches(BlockStatement, ExpressionStatement) ${sel}`, message: msg });
 
 export default [
@@ -49,7 +50,8 @@ export default [
       "no-await-in-loop": "warn",
       "no-restricted-syntax": ["warn",
         inLoop("CallExpression[callee.name='$']", "반복문 안에서 $()로 DOM 검색 — 반복 밖에서 한 번 찾아 두기"),
-        inLoop("CallExpression[callee.property.name=/^(querySelector|querySelectorAll|getElementById)$/]", "반복문 안에서 DOM 검색 — 반복 밖에서 한 번 찾아 두기"),
+        // 문서 전체 검색만 (element.querySelector처럼 방금 만든 요소 안을 찾는 건 범위가 작아 괜찮음)
+        inLoop("CallExpression[callee.object.name='document'][callee.property.name=/^(querySelector|querySelectorAll|getElementById)$/]", "반복문 안에서 문서 전체 DOM 검색 — 반복 밖에서 한 번 찾아 두기"),
         inLoop("CallExpression[callee.property.name='getComputedStyle'], CallExpression[callee.name='getComputedStyle']", "반복문 안에서 getComputedStyle — 레이아웃 계산이 반복됨"),
         inLoop("CallExpression[callee.object.name='JSON'][callee.property.name=/^(parse|stringify)$/]", "반복문 안에서 JSON 변환 — 한 번만 하기"),
       ],
