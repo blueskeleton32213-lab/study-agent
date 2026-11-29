@@ -180,7 +180,7 @@ def save_note(subject: str, note: str, kind: str = "note") -> None:
         p.unlink()
 
 
-def quiz_prompt(subject: str, scope: str, n: int, level: str, qtype: str, guide: str | None = None,
+def quiz_prompt(subject: str, scope: str, n: int, level: str, qtype: str, *, guide: str | None = None,
                 note: str = "", pool: list | None = None, picks: str = "") -> str:
     style_block = ""
     if picks:
@@ -244,7 +244,7 @@ WEBSOLVE_SCHEMA = {"type": "object", "properties": {"items": {"type": "array", "
 def websolve_prompt(subject: str, items: list[tuple[int, dict]]) -> str:
     blocks = []
     for i, q in items:
-        ch = "\n".join(f"  {k}. {c}" for k, c in zip("ABCD", q.get("choices") or []))
+        ch = "\n".join(f"  {k}. {c}" for k, c in zip("ABCD", q.get("choices") or [], strict=False))  # 보기는 4개까지만
         blocks.append(f"### 문제 {i}\n{q.get('question', '')}\n" + (f"보기:\n{ch}\n" if ch else "")
                       + f"(출제 때 쓴 답: {q.get('answer', '')} / 출처: {q.get('source', '')})")
     body = "\n\n".join(blocks)
@@ -293,7 +293,7 @@ missing: 학생 답에 빠진 핵심 키워드 (없으면 빈 배열)."""
     try:
         data = engines.run_once("grade", prompt, schema=GRADE_SCHEMA, timeout=180)
     except (RuntimeError, TimeoutError, OSError) as exc:
-        raise ValueError(str(exc))
+        raise ValueError(str(exc)) from exc
     res = data.get("structured_output")
     if not res or res.get("verdict") not in ("correct", "partial", "wrong"):
         raise ValueError(str(data.get("result") or "채점 결과가 비어 있어요")[-500:])

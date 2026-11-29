@@ -558,7 +558,7 @@ class Handler(BaseHTTPRequestHandler):
                         send({"type": "tool", "label": f"시험 스타일 저장함 (문제 지도 {len(pool)}개, 시험에 뽑힌 문제 {picked}개) → 문제 만드는 중"})
                 send({"type": "style", "used": bool(guide or note), "files": len(info["files"]), "note": bool(note)})
             prompt = quiz_prompt(subject, (data.get("scope") or "").strip(), n, data.get("level", "보통"),
-                                 data.get("qtype", "mix"), guide, note, pool, picks)
+                                 data.get("qtype", "mix"), guide=guide, note=note, pool=pool, picks=picks)
             stream_claude(prompt, None, forward, QUIZ_SCHEMA, on_result=result.update, slot="quiz")
             qs = clean_questions((result.get("structured_output") or {}).get("questions") or [])
             if job_stopped("quiz"):

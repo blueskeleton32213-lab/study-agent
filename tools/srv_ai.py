@@ -16,7 +16,14 @@ from srv_core import NO_WINDOW, Stopped, job_stopped, jobs, procs, state_lock
 # 앱이 띄우는 AI에는 튜터에 필요한 도구만 주고 개인 커넥터·스킬은 싣지 않는다 (토큰 절약).
 # 사용량은 engines.py가 data/usage.jsonl에 기록 (요약: python tools/usage.py)
 # ───────────────────────── Claude 호출 ─────────────────────────
+SIMPLE_LABELS = {"Skill": lambda i: f"스킬 실행: {i.get('skill', '')}", "StructuredOutput": lambda i: "문제 정리 중"}
+BASH_SCRIPTS = (("srs.py add", "복습 카드 저장"), ("srs.py grade", "채점 기록"), ("srs.py", "학습 기록 확인"),
+                ("extract.py", "자료 텍스트 추출"), ("render.py", "원본 쪽 그림으로 확인"),
+                ("digest.py", "요약본 읽는 중 (처음이면 만드는 중)"))
+
+
 def tool_label(name: str, inp: dict) -> str:
+    """AI가 쓰는 도구를 화면에 보여줄 짧은 한국어 이름으로 (Claude 도구 이름 → 셸 명령 → 엔진마다 다른 이름 순)."""
     if name == "WebSearch":
         return f"🌐 인터넷 검색: {inp.get('query', '')}"[:80]
     if name == "WebFetch":
@@ -26,39 +33,35 @@ def tool_label(name: str, inp: dict) -> str:
     if name == "Read":
         return f"읽는 중: {Path(inp.get('file_path', '')).name}"
     if name == "Bash":
-        cmd = inp.get("command", "")
-        if "srs.py add" in cmd:
-            return "복습 카드 저장"
-        if "srs.py grade" in cmd:
-            return "채점 기록"
-        if "srs.py" in cmd:
-            return "학습 기록 확인"
-        if "extract.py" in cmd:
-            return "자료 텍스트 추출"
-        if "render.py" in cmd:
-            return "원본 쪽 그림으로 확인"
-        if "digest.py" in cmd:
-            return "요약본 읽는 중 (처음이면 만드는 중)"
-        # GPT(Codex)는 검색·읽기도 셸 명령으로 한다
-        if re.search(r"\b(rg|grep|Select-String|findstr)\b", cmd):
-            m = re.search(r"""(?:rg|grep|Select-String(?:\s+-Pattern)?|findstr)\s+(?:-\S+\s+)*["']([^"']+)["']""", cmd)
-            return f"자료 검색: {m.group(1) if m else ''}"[:80]
-        if re.search(r"\b(Get-Content|cat|sed|head|tail|type)\b", cmd):
-            m = re.findall(r"[\w가-힣 .\-]+\.(?:md|txt|json|py)", cmd)
-            return f"읽는 중: {Path(m[-1].strip()).name}" if m else "자료 읽는 중"
-        if re.search(r"\b(ls|dir|Get-ChildItem|find)\b", cmd):
-            return "자료 목록 확인"
-        return "명령 실행"
-    if name == "Skill":
-        return f"스킬 실행: {inp.get('skill', '')}"
-    if name == "StructuredOutput":
-        return "문제 정리 중"
-    # Gemini(Antigravity) 도구 이름은 엔진마다 달라서 뜻으로 묶는다
+        return bash_label(inp.get("command", ""))
+    if name in SIMPLE_LABELS:
+        return SIMPLE_LABELS[name](inp)
+    return engine_tool_label(name, inp)
+
+
+def bash_label(cmd: str) -> str:
+    """셸 명령 → 화면 이름. 우리 스크립트(srs·extract…)는 하는 일로, GPT(Codex)는 검색·읽기도 셸 명령으로 한다."""
+    for key, label in BASH_SCRIPTS:
+        if key in cmd:
+            return label
+    if re.search(r"\b(rg|grep|Select-String|findstr)\b", cmd):
+        m = re.search(r"""(?:rg|grep|Select-String(?:\s+-Pattern)?|findstr)\s+(?:-\S+\s+)*["']([^"']+)["']""", cmd)
+        return f"자료 검색: {m.group(1) if m else ''}"[:80]
+    if re.search(r"\b(Get-Content|cat|sed|head|tail|type)\b", cmd):
+        m = re.findall(r"[\w가-힣 .\-]+\.(?:md|txt|json|py)", cmd)
+        return f"읽는 중: {Path(m[-1].strip()).name}" if m else "자료 읽는 중"
+    if re.search(r"\b(ls|dir|Get-ChildItem|find)\b", cmd):
+        return "자료 목록 확인"
+    return "명령 실행"
+
+
+def engine_tool_label(name: str, inp: dict) -> str:
+    """Gemini(Antigravity) 등 엔진마다 다른 도구 이름은 뜻으로 묶는다."""
     low = name.lower()
     vals = [v for v in inp.values() if isinstance(v, str)] if isinstance(inp, dict) else []
     first = vals[0] if vals else ""
     if any(w in low for w in ("command", "shell", "terminal")):
-        return tool_label("Bash", {"command": inp.get("command") or inp.get("CommandLine") or first})
+        return bash_label(inp.get("command") or inp.get("CommandLine") or first)
     if any(w in low for w in ("grep", "search", "find")):
         return f"자료 검색: {first}"[:80]
     if any(w in low for w in ("view", "read")):
@@ -70,7 +73,7 @@ def tool_label(name: str, inp: dict) -> str:
     return name
 
 
-def stream_claude(message: str, session_id: str | None, send, schema: dict | None = None,
+def stream_claude(message: str, session_id: str | None, send, schema: dict | None = None, *,
                   on_result=None, slot: str = "chat", kind: str | None = None, web: bool = False) -> None:
     """설정에서 고른 AI 엔진을 실행하며 이벤트를 send로 흘려보낸다. on_result가 있으면 result 이벤트를 넘겨준다.
     schema: 답을 이 JSON 모양으로 받는다 (result의 structured_output). kind: 모델 선택·사용량 기록용 이름 (없으면 slot)
@@ -85,17 +88,7 @@ def stream_claude(message: str, session_id: str | None, send, schema: dict | Non
         if job_stopped(slot):  # 시작하는 사이에 취소됨
             raise Stopped()
         for ev in run.events():
-            t = ev["type"]
-            if t == "tool":
-                send({"type": "tool", "label": tool_label(ev["name"], ev.get("input") or {})})
-            elif t == "result":
-                if on_result:
-                    on_result(ev)
-                if ev.get("is_error"):
-                    send({"type": "error", "message": str(ev.get("result") or ev.get("subtype"))})
-                send({"type": "done", "session_id": ev.get("session_id") or session_id})
-            else:
-                send(ev)
+            relay_event(ev, send, on_result, session_id)
     finally:
         with state_lock:
             if procs.get(slot) is proc:
@@ -103,6 +96,20 @@ def stream_claude(message: str, session_id: str | None, send, schema: dict | Non
         if proc.poll() is None:
             proc.kill()
 
+
+def relay_event(ev: dict, send, on_result, session_id: str | None) -> None:
+    """엔진 이벤트 하나를 화면 이벤트로: 도구 → 짧은 이름, 결과 → (오류) + done, 나머지는 그대로."""
+    t = ev["type"]
+    if t == "tool":
+        send({"type": "tool", "label": tool_label(ev["name"], ev.get("input") or {})})
+    elif t == "result":
+        if on_result:
+            on_result(ev)
+        if ev.get("is_error"):
+            send({"type": "error", "message": str(ev.get("result") or ev.get("subtype"))})
+        send({"type": "done", "session_id": ev.get("session_id") or session_id})
+    else:
+        send(ev)
 
 
 def with_context(message: str, context: list[dict]) -> str:
