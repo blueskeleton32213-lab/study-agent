@@ -208,20 +208,13 @@ async function startQuiz(cfg) {
   const me = qz;
   try {
     const res = await api("/api/quiz/generate", { method: "POST", stream: true, body: JSON.stringify(cfg) });
-    if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error; } catch {} throw new Error(m); }
-    const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read(); if (done) break;
-      buf += dec.decode(value, { stream: true }); let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const ev = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
-        if (ev.type === "quiz") { me.qs = ev.questions.map(q => ({ ...q, user: null, verdict: null })); me.id = ev.id; me.title = ev.title; }
-        if (qz !== me) continue;
-        if (ev.type === "tool") { me.tools.push(ev.label); quizShown() ? renderQuiz() : null; }
-        else if (ev.type === "style") me.styleUsed = ev.used;
-        else if (ev.type === "error") me.err = ev.message;
-      }
-    }
+    await readEvents(res, ev => {
+      if (ev.type === "quiz") { me.qs = ev.questions.map(q => ({ ...q, user: null, verdict: null })); me.id = ev.id; me.title = ev.title; }
+      if (qz !== me) return;
+      if (ev.type === "tool") { me.tools.push(ev.label); quizShown() ? renderQuiz() : null; }
+      else if (ev.type === "style") me.styleUsed = ev.used;
+      else if (ev.type === "error") me.err = ev.message;
+    });
   } catch (e) { me.err = e.message; }
   if (qz !== me) {  // 취소했거나, 만드는 동안 다른 퀴즈를 열었음 (문제는 서버가 이미 기록해 둠)
     if (me.id) { toast("새 퀴즈가 준비돼서 퀴즈 기록에 저장했어요"); loadQuizList(); }
@@ -251,17 +244,10 @@ async function offerWebSolve(me) {
   let updated = null, err = null;
   try {
     const res = await api("/api/quiz/websolve", { method: "POST", stream: true, body: JSON.stringify({ id: me.id, idxs }) });
-    if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error; } catch {} throw new Error(m); }
-    const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read(); if (done) break;
-      buf += dec.decode(value, { stream: true }); let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const ev = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
-        if (ev.type === "websolve") updated = ev.updated;
-        else if (ev.type === "error") err = ev.message;
-      }
-    }
+    await readEvents(res, ev => {
+      if (ev.type === "websolve") updated = ev.updated;
+      else if (ev.type === "error") err = ev.message;
+    });
   } catch (e) { err = e.message; }
   me.web = null;
   const got = Object.entries(updated || {});

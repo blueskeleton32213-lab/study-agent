@@ -158,19 +158,12 @@ async function generateStudio(kind, scope, custom) {
   let saved = null;
   try {
     const res = await api("/api/studio/generate", { method: "POST", stream: true, body: JSON.stringify({ subject: g.subject, kind, scope, custom }) });
-    if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error; } catch {} throw new Error(m); }
-    const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read(); if (done) break;
-      buf += dec.decode(value, { stream: true }); let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const ev = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
-        if (!mine()) continue;
-        if (ev.type === "tool") { g.tools.push(ev.label); if (st.view === "gen") renderStudio(); }  // 목록·문서를 보는 중엔 다시 그리지 않는다 (스크롤 유지)
-        else if (ev.type === "saved") saved = ev;
-        else if (ev.type === "error") g.err = ev.message;
-      }
-    }
+    await readEvents(res, ev => {
+      if (!mine()) return;
+      if (ev.type === "tool") { g.tools.push(ev.label); if (st.view === "gen") renderStudio(); }  // 목록·문서를 보는 중엔 다시 그리지 않는다 (스크롤 유지)
+      else if (ev.type === "saved") saved = ev;
+      else if (ev.type === "error") g.err = ev.message;
+    });
   } catch (e) { g.err = e.message; }
   clearInterval(g.timer);
   if (!mine()) return;

@@ -292,21 +292,12 @@ async function askSend(text) {
   const err = msg => { const e = document.createElement("div"); e.className = "err"; e.textContent = msg; bot.append(e); };
   try {
     const res = await api("/api/chat", { method: "POST", stream: true, body: JSON.stringify({ message, session_id: aw.session, slot: "ask" }) });
-    if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error; } catch {} throw new Error(m); }
-    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read(); if (done) break;
-      buf += dec.decode(value, { stream: true }); let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, i); buf = buf.slice(i + 1);
-        if (!line.trim()) continue;
-        const ev = JSON.parse(line);
-        if (ev.type === "text") { acc += ev.delta; typing.textContent = "쓰는 중"; if (!raf) raf = requestAnimationFrame(paint); }
-        else if (ev.type === "tool") { const t = document.createElement("span"); t.className = "tool"; t.textContent = ev.label; tools.append(t); typing.textContent = ev.label; }
-        else if ((ev.type === "session" || ev.type === "done") && ev.session_id && mine === aw) aw.session = ev.session_id;
-        else if (ev.type === "error") err(ev.message);
-      }
-    }
+    await readEvents(res, ev => {
+      if (ev.type === "text") { acc += ev.delta; typing.textContent = "쓰는 중"; if (!raf) raf = requestAnimationFrame(paint); }
+      else if (ev.type === "tool") { const t = document.createElement("span"); t.className = "tool"; t.textContent = ev.label; tools.append(t); typing.textContent = ev.label; }
+      else if ((ev.type === "session" || ev.type === "done") && ev.session_id && mine === aw) aw.session = ev.session_id;
+      else if (ev.type === "error") err(ev.message);
+    });
   } catch (e) { err(errText("답을 받지 못했어요: ", e)); }
   if (mine !== aw) return;
   if (!acc && !bot.querySelector(".err") && !navigator.onLine) err(OFFLINE);

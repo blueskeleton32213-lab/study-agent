@@ -16,3 +16,20 @@ async function api(path, opts = {}) {
   }
   return res;
 }
+
+// AI 답처럼 서버가 한 줄에 하나씩 흘려보내는 JSON 이벤트(NDJSON)를 읽어 onEvent(ev)로 넘긴다 (질문·질문 창·퀴즈·스튜디오·iClass 받기).
+// 실패 응답이면 서버가 보낸 오류 문구로 throw, 빈 줄은 건너뛴다. 이벤트를 무시하려면 onEvent에서 return.
+async function readEvents(res, onEvent) {
+  if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error; } catch {} throw new Error(m); }
+  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();  // eslint-disable-line no-await-in-loop -- 스트림은 조각을 차례로 읽어야 함
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i); buf = buf.slice(i + 1);
+      if (line.trim()) onEvent(JSON.parse(line));  // eslint-disable-line no-restricted-syntax -- 줄마다 다른 이벤트
+    }
+  }
+}

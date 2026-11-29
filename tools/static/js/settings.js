@@ -168,26 +168,16 @@ async function iclassSync(subjects = [], shown = null) {
   const run = async () => {
     needLogin = false;
     const res = await api("/api/iclass/sync", { method: "POST", stream: true, body: JSON.stringify({ subjects }) });
-    if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error; } catch {} throw new Error(m); }
-    const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read(); if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, i); buf = buf.slice(i + 1);
-        if (!line.trim()) continue;
-        const ev = JSON.parse(line);
-        if (ev.type === "line") {
-          const m = ev.text.match(/^\[(.+?)\]/);
-          if (m) { const t = document.createElement("span"); t.className = "tool"; t.textContent = m[1]; tools.append(t); }
-          typing.textContent = ev.text.trim().replace(/^\+ /, "받는 중: "); scrollDown();
-        }
-        else if (ev.type === "need_login") needLogin = true;
-        else if (ev.type === "result") result = ev;
-        else if (ev.type === "error") failed = ev.message;
+    await readEvents(res, ev => {
+      if (ev.type === "line") {
+        const m = ev.text.match(/^\[(.+?)\]/);
+        if (m) { const t = document.createElement("span"); t.className = "tool"; t.textContent = m[1]; tools.append(t); }
+        typing.textContent = ev.text.trim().replace(/^\+ /, "받는 중: "); scrollDown();
       }
-    }
+      else if (ev.type === "need_login") needLogin = true;
+      else if (ev.type === "result") result = ev;
+      else if (ev.type === "error") failed = ev.message;
+    });
   };
   try {
     await run();

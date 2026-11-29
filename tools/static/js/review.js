@@ -289,19 +289,12 @@ async function explain(card) {
   let text = "";
   try {
     const res = await api("/api/chat", { method: "POST", stream: true, body: JSON.stringify({ message: msg, session_id: null }) });
-    if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error; } catch {} throw new Error(m); }
-    const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read(); if (done) break;
-      buf += dec.decode(value, { stream: true }); let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const ev = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
-        if (!document.body.contains(box)) continue; // 다음 카드로 넘어감
-        if (ev.type === "text") { text += ev.delta; box.innerHTML = md(text); }
-        else if (ev.type === "tool" && !text) box.innerHTML = `<span class="typing">${esc(ev.label)}</span>`;
-        else if (ev.type === "error") box.innerHTML += `<div class="err">${esc(ev.message)}</div>`;
-      }
-    }
+    await readEvents(res, ev => {
+      if (!document.body.contains(box)) return; // 다음 카드로 넘어감
+      if (ev.type === "text") { text += ev.delta; box.innerHTML = md(text); }
+      else if (ev.type === "tool" && !text) box.innerHTML = `<span class="typing">${esc(ev.label)}</span>`;
+      else if (ev.type === "error") box.innerHTML += `<div class="err">${esc(ev.message)}</div>`;
+    });
   } catch (e) { if (document.body.contains(box)) box.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   busy = false; if (document.body.contains(btn)) btn.disabled = false;
 }

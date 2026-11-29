@@ -70,23 +70,13 @@ async function send(message, shown) {
     // context: 이어가기가 안 될 때(폴더 이동 등) 서버가 이 최근 대화를 붙여서 새로 시작한다
     const context = history.slice(0, -1).slice(-12).filter(h => h.role !== "notice");
     const res = await api("/api/chat", { method: "POST", stream: true, body: JSON.stringify({ message, session_id: sessionId, context }) });
-    if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error; } catch {} throw new Error(m); }
-    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read(); if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, i); buf = buf.slice(i + 1);
-        if (!line.trim()) continue;
-        const ev = JSON.parse(line);
-        if (ev.type === "text") { text += ev.delta; typing.textContent = "쓰는 중"; if (!raf) raf = requestAnimationFrame(paint); }
-        else if (ev.type === "tool") { const t = document.createElement("span"); t.className = "tool"; t.textContent = ev.label; tools.append(t); typing.textContent = ev.label; scrollDown(); }
-        else if (ev.type === "session") { if (ev.session_id) { sessionId = ev.session_id; store.set("session", sessionId); } }
-        else if (ev.type === "done") { if (ev.session_id) { sessionId = ev.session_id; store.set("session", sessionId); } }
-        else if (ev.type === "error") { errored = true; const e = document.createElement("div"); e.className = "err"; e.textContent = ev.message; inner.append(e); }
-      }
-    }
+    await readEvents(res, ev => {
+      if (ev.type === "text") { text += ev.delta; typing.textContent = "쓰는 중"; if (!raf) raf = requestAnimationFrame(paint); }
+      else if (ev.type === "tool") { const t = document.createElement("span"); t.className = "tool"; t.textContent = ev.label; tools.append(t); typing.textContent = ev.label; scrollDown(); }
+      else if (ev.type === "session") { if (ev.session_id) { sessionId = ev.session_id; store.set("session", sessionId); } }
+      else if (ev.type === "done") { if (ev.session_id) { sessionId = ev.session_id; store.set("session", sessionId); } }
+      else if (ev.type === "error") { errored = true; const e = document.createElement("div"); e.className = "err"; e.textContent = ev.message; inner.append(e); }
+    });
   } catch (e) {
     errored = true; const el = document.createElement("div"); el.className = "err"; el.textContent = errText("서버와 연결이 끊겼어요: ", e); inner.append(el);
   }
