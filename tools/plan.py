@@ -315,7 +315,7 @@ def review_tasks(subject: str, days: list[dt.date], has_exam: bool) -> list[dict
     elif len(days) == 2:
         groups = [groups[0], groups[1] + groups[2]]
     out = []
-    for d, g in zip(days, groups):
+    for d, g in zip(days, groups, strict=False):  # days가 0개(복습할 날 없음)면 빈 결과 — 길이가 다를 수 있어 strict 아님
         for t in g:
             out.append({**t, "date": d.isoformat()})
     return out

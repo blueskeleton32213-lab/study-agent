@@ -256,7 +256,7 @@ class Sync:
                 res = b
             if res is not None:
                 new[rel] = res
-        for side, dirs in ((ROOT, dirs_local), (REMOTE, dirs_remote)):
+        for dirs in (dirs_local, dirs_remote):
             for p, rel in sorted(dirs, key=lambda x: -x[1].count("/")):
                 try:
                     p.rmdir()
