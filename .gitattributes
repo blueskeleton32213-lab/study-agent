@@ -1,0 +1,2 @@
+# git 훅(sh 스크립트)은 Windows에서도 LF로 받아야 돌아간다 (CRLF면 줄 끝 CR 문자 때문에 실패)
+.githooks/* text eol=lf
