@@ -222,8 +222,10 @@ main.planning #chat, main.planning .composer { display: none; }
   body.side-collapsed:not(.side-peek) .nav-item .count:empty { display: none; }
   body.side-collapsed:not(.side-peek) .nav-item.on::before { left: -10px; }
   /* 펼쳐 보기: 본문 자리는 64px 그대로 두고(밀리지 않게) 사이드바만 본문 위로 띄운다 */
-  body.side-collapsed.side-peek { padding-left: 64px; }
-  body.side-collapsed.side-peek #side { position: fixed; left: 0; top: 0; bottom: 0; z-index: 8; box-shadow: var(--float); }
+  /* .side-closing: 펼쳐 보기를 끝내고 줄어드는 동안(.08s)도 띄운 채로 둬야 본문이 잠깐 밀리지 않는다 */
+  body.side-collapsed.side-peek, body.side-collapsed.side-closing { padding-left: 64px; }
+  body.side-collapsed.side-peek #side, body.side-collapsed.side-closing #side { position: fixed; left: 0; top: 0; bottom: 0; z-index: 8; box-shadow: var(--float); }
+  body.side-collapsed.side-closing #side { transition-duration: .08s; }  /* 접힐 때는 빠르게 (펼칠 때는 .18s) */
 }
 @media (max-width: 760px) { #sideBtn { display: none; } }
 

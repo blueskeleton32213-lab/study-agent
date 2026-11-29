@@ -112,7 +112,8 @@ async function moveSubject(moving, target, before) {
 /* ── 사이드바 접기 (아이콘만 남는 얇은 막대) ── */
 function applySide(collapsed) {
   document.body.classList.toggle("side-collapsed", collapsed); store.set("sideCollapsed", collapsed);
-  clearTimeout(peekTimer); document.body.classList.remove("side-peek");  // 버튼·Ctrl+B로 고정하면 펼쳐 보기는 끝
+  clearTimeout(peekTimer); clearTimeout(closeTimer);  // 버튼·Ctrl+B로 고정하면 펼쳐 보기는 끝
+  document.body.classList.remove("side-peek", "side-closing");
   const b = $("#sideBtn");
   b.innerHTML = icon("panel");
   b.title = collapsed ? "사이드바 펴기 (Ctrl+B)" : "사이드바 접기 (Ctrl+B)";
@@ -120,14 +121,22 @@ function applySide(collapsed) {
 }
 $("#sideBtn").onclick = () => applySide(!document.body.classList.contains("side-collapsed"));
 // 접힌 사이드바에 마우스를 올리면 잠깐 펼쳐 보이고(본문 위에 띄움), 벗어나면 다시 접는다.
-// 스쳐 지나갈 때 깜빡이지 않게 조금 머문 뒤에 펼치고, 잠깐 벗어났다 돌아와도 닫히지 않게 조금 기다렸다 접는다
-let peekTimer = null;
+// 스쳐 지나갈 때 깜빡이지 않게 조금 머문 뒤에 펼치고, 벗어나면 바로 접는다
+let peekTimer = null, closeTimer = null;
 function setPeek(on, delay) {
   clearTimeout(peekTimer);
-  peekTimer = setTimeout(() => document.body.classList.toggle("side-peek", on && document.body.classList.contains("side-collapsed")), delay);
+  peekTimer = setTimeout(() => {
+    const cl = document.body.classList, was = cl.contains("side-peek");
+    cl.toggle("side-peek", on && cl.contains("side-collapsed"));
+    clearTimeout(closeTimer);
+    if (was && !cl.contains("side-peek")) {  // 줄어드는 동안만 띄운 채로 (side-closing), 다 줄면 원래 자리로
+      cl.add("side-closing");
+      closeTimer = setTimeout(() => cl.remove("side-closing"), 120);
+    } else cl.remove("side-closing");
+  }, delay);
 }
 $("#side").addEventListener("pointerenter", e => { if (e.pointerType === "mouse" && innerWidth > 760) setPeek(true, 180); });
-$("#side").addEventListener("pointerleave", e => { if (e.pointerType === "mouse") setPeek(false, 250); });
+$("#side").addEventListener("pointerleave", e => { if (e.pointerType === "mouse") setPeek(false, 0); });
 document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") { e.preventDefault(); $("#sideBtn").click(); }
 });
