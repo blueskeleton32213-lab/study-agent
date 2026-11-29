@@ -120,7 +120,7 @@ function applySide(collapsed) {
   b.setAttribute("aria-label", b.title); b.setAttribute("aria-expanded", !collapsed);
 }
 $("#sideBtn").onclick = () => applySide(!document.body.classList.contains("side-collapsed"));
-// 접힌 사이드바에 마우스를 올리면 잠깐 펼쳐 보이고(본문 위에 띄움), 벗어나면 다시 접는다.
+// 접힌 사이드바에 마우스를 올리면 잠깐 펼쳐 보이고(본문은 같이 줄었다 늘어남), 벗어나면 다시 접는다.
 // 스쳐 지나갈 때 깜빡이지 않게 조금 머문 뒤에 펼치고, 벗어나면 바로 접는다
 let peekTimer = null, closeTimer = null;
 function setPeek(on, delay) {
@@ -129,7 +129,7 @@ function setPeek(on, delay) {
     const cl = document.body.classList, was = cl.contains("side-peek");
     cl.toggle("side-peek", on && cl.contains("side-collapsed"));
     clearTimeout(closeTimer);
-    if (was && !cl.contains("side-peek")) {  // 줄어드는 동안만 띄운 채로 (side-closing), 다 줄면 원래 자리로
+    if (was && !cl.contains("side-peek")) {  // 줄어드는 동안만 빠르게 (side-closing)
       cl.add("side-closing");
       closeTimer = setTimeout(() => cl.remove("side-closing"), 120);
     } else cl.remove("side-closing");
