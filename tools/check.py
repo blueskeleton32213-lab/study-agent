@@ -662,7 +662,7 @@ def check_lines(changed: dict, rep: Report):
         for i, line in enumerate(read(f).splitlines(), 1):
             if not hit(changed, f, i):
                 continue
-            if len(line) > R["max_line"] and not f.endswith(".html") and i not in in_text:
+            if len(line) > R["max_line"] and not f.endswith(tuple(R["max_line_skip_ext"])) and i not in in_text:
                 long_lines.append(i)
             rx = debug_js if f.endswith((".js", ".mjs", ".html")) else debug_py if f.endswith((".py", ".pyw")) else None
             if rx and rx.search(line):

@@ -6,6 +6,8 @@
   "max_params": 5,
   "max_nested_callbacks": 4,
   "max_line": 180,
+  "_max_line_skip_ext": "줄 길이를 안 보는 파일. CSS는 「규칙 하나 = 한 줄」 스타일이라 뺌 — 모바일 작업(로드맵 4단계) 때 Prettier로 여러 줄로 바꾸고 \".css\"를 지울 것",
+  "max_line_skip_ext": [".html", ".css"],
   "dup_lines": 6,
   "dup_min_chars": 160,
   "max_reports_per_kind": 8,
