@@ -137,7 +137,11 @@ document.addEventListener("mouseup", e => { if (!citePop.contains(e.target)) set
 document.addEventListener("keyup", e => { if (e.shiftKey && e.key.startsWith("Arrow")) showCitePop(); });
 document.addEventListener("selectionchange", () => { if (getSelection().isCollapsed) hideCitePop(); });
 document.addEventListener("scroll", hideCitePop, true);
-document.addEventListener("keydown", e => { if (e.key === "Escape" && !citePop.hidden) hideCitePop(); });
+// 팝업이 맨 위에 떠 있으니 Esc는 팝업만 닫는다: window 캡처 단계라 원본 보기(document 캡처)·퀴즈·복습·질문 창보다 먼저 받고 넘기지 않음
+addEventListener("keydown", e => {
+  if (e.key !== "Escape" || e.isComposing || citePop.hidden || document.querySelector("dialog[open]")) return;  // 확인 창이 열려 있으면 그 창이 Esc를 받게
+  e.preventDefault(); e.stopImmediatePropagation(); hideCitePop();
+}, true);
 
 // F11 = 전체화면 (앱 창이면 pywebview 창 자체, 브라우저로 열었으면 Fullscreen API)
 document.addEventListener("keydown", e => {
