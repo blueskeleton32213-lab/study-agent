@@ -8,6 +8,7 @@
                                        (--dry: 받지 않고 목록만. 과목을 안 적으면 전부)
   python tools/iclass.py notices [과목 이름 일부 ...] → 과목별 '공지사항 게시판' 첫 쪽의 새 글만 data/notices/<과목>.json에 받기
                                        (시험 날짜·유형을 뽑아 계획표에 반영하는 건 tools/notices.py)
+  python tools/iclass.py syllabus [과목 이름 일부 ...] → 강의계획서를 data/syllabus/<과목>.md로 (notices도 7일 지난 것은 같이 받음)
   python tools/iclass.py keepalive  → 로그인이 살아 있는지 확인만 (앱이 켜져 있는 동안 가끔 불러 세션이 안 끊기게)
   python tools/iclass.py explore <과목 이름 일부>   → (개발용) 과목 페이지의 링크 구조 출력
 로그인이 풀려 있으면 종료 코드 3과 함께 '로그인 필요'를 출력한다.
@@ -22,6 +23,7 @@ import getpass
 import json
 import re
 import sys
+import time
 from html import unescape
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -284,6 +286,72 @@ def board_rows(html: str) -> list[dict]:
     return out
 
 
+SYLLABUS = ROOT / "data" / "syllabus"  # 과목별 강의계획서 markdown (평가 비율·주차별 주제·수강 유의사항)
+SYLLABUS_EVERY = 7 * 86400  # 공지 받을 때 이보다 오래된 계획서만 다시 받는다 (학기 중엔 거의 안 바뀜)
+WEEK_ROWS = ("강의주제", "강의내용", "시험및과제")
+
+
+def syllabus_md(html: str) -> str:
+    """강의계획서 페이지 → markdown. 기본 정보(제목|값 칸)는 목록, 평가 비율은 표, 강의진행계획서(주마다 3줄)는 주차 표"""
+    out, weeks, header = [], [], None
+    for row in re.findall(r"<tr[^>]*>([\s\S]*?)</tr>", html):
+        # 칸 안 줄바꿈: 제목 칸(th)은 띄어쓰기로, 값 칸(td)은 " / "로 (빈 줄은 하나로)
+        cs = [(t, re.sub(r"( / )+", " / ", html_text(x).replace("\n", " " if t == "th" else " / ")).strip(" /"))
+              for t, x in re.findall(r"<(th|td)[^>]*>([\s\S]*?)</\1>", row)]
+        if not cs:
+            continue
+        if len(cs) >= 3 and cs[0][0] == "th" and cs[0][1].isdigit():  # 주차 첫 줄: 번호 칸(rowspan) + 강의주제
+            weeks.append({"주차": cs[0][1]})
+            cs = cs[1:]
+        if weeks and len(cs) >= 2 and cs[0][1] in WEEK_ROWS:
+            weeks[-1][cs[0][1]] = cs[1][1]
+            continue
+        tags = [t for t, _ in cs]
+        if all(t == "th" for t in tags):
+            header = [c for _, c in cs] if len(cs) > 1 else None
+            if len(cs) == 1:
+                out.append("\n## " + cs[0][1])
+            continue
+        if header and all(t == "td" for t in tags) and len(cs) == len(header):
+            out += ["| " + " | ".join(header) + " |", "|" + "---|" * len(header), "| " + " | ".join(c for _, c in cs) + " |"]
+            header = None
+            continue
+        header = None
+        for k in range(0, len(cs) - 1, 2):
+            if cs[k][0] == "th" and cs[k + 1][0] == "td" and cs[k + 1][1]:
+                name = re.sub(r"\s*\(\d+자 이내\)", "", cs[k][1])
+                out.append(f"- **{name}**: {cs[k + 1][1]}")
+    if weeks:
+        if not (out and out[-1].endswith("강의진행계획서")):
+            out.append("\n## 주차별 계획")
+        out += ["| 주차 | 강의주제 | 강의내용 | 시험및과제 |", "|---|---|---|---|"]
+        out += [f"| {w['주차']} | " + " | ".join(w.get(k, "") for k in WEEK_ROWS) + " |" for w in weeks]
+    return "\n".join(out).strip()
+
+
+def save_syllabus(s: requests.Session, course: dict, subj: str) -> bool:
+    """강의계획서를 받아 저장. 내용이 없으면(계획서 미등록) False"""
+    page = get(s, f"{BASE}/local/ubion/setting/syllabus.php?id={course['id']}")
+    m = re.search(r'<div[^>]*role="main"[^>]*>', page.text)
+    md = syllabus_md(page.text[m.end():] if m else page.text)
+    if not md:
+        return False
+    SYLLABUS.mkdir(parents=True, exist_ok=True)
+    head = f"# {subj} 강의계획서 (iClass, 받은 때: {time.strftime('%Y-%m-%d')})"
+    (SYLLABUS / f"{subj}.md").write_text(f"{head}\n\n{md}\n", encoding="utf-8")
+    return True
+
+
+def cmd_syllabus(args: list[str]) -> None:
+    s, r = logged_in_session()
+    for c in course_links(r.text):
+        subj = subject_name(c["name"])
+        if subj and (not args or any(n in subj for n in args)):
+            subj = subject_folder(subj)
+            print(f"[{subj}] 강의계획서 {'받음' if save_syllabus(s, c, subj) else '없음'}", flush=True)
+    save_state(s)
+
+
 def cmd_notices(args: list[str]) -> None:
     """과목마다 공지사항 게시판 첫 쪽에서 아직 안 받은 글만 본문까지 받는다. 이미 받은 글(시험 정보 분석 결과 포함)은 그대로 둔다."""
     s, r = logged_in_session()
@@ -293,6 +361,12 @@ def cmd_notices(args: list[str]) -> None:
         if not subj or (args and not any(n in subj for n in args)):
             continue
         subj = subject_folder(subj)
+        syl = SYLLABUS / f"{subj}.md"
+        if not syl.exists() or time.time() - syl.stat().st_mtime > SYLLABUS_EVERY:
+            try:  # 캘린더를 열 때 공지와 같이 (7일에 한 번). 계획서는 덤이라 실패해도 공지는 계속 받는다
+                save_syllabus(s, c, subj)
+            except requests.RequestException as exc:
+                print(f"[{subj}] 강의계획서 받기 실패 (다음에 다시): {exc}", file=sys.stderr)
         page = get(s, c["url"])
         board = next((bid for bid, inner in re.findall(
             r"<a[^>]*href=['\"][^'\"]*ubboard/view\.php\?id=(\d+)['\"][^>]*>([\s\S]*?)</a>", page.text)
@@ -332,7 +406,7 @@ def main() -> None:
     cmd, *args = sys.argv[1:] or ["courses"]
     cmds = {"login": lambda: cmd_login(), "courses": lambda: cmd_courses(), "sync": lambda: cmd_sync(args),
             "notices": lambda: cmd_notices(args),
-            "keepalive": cmd_keepalive, "explore": lambda: cmd_explore(args)}
+            "syllabus": lambda: cmd_syllabus(args), "keepalive": cmd_keepalive, "explore": lambda: cmd_explore(args)}
     if cmd not in cmds:
         print(f"알 수 없는 명령: {cmd}"); sys.exit(2)
     cmds[cmd]()

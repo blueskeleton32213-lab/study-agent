@@ -208,7 +208,8 @@ def quiz_prompt(subject: str, scope: str, n: int, level: str, qtype: str, *, gui
             parts.append(f"## 교수님 출제 스타일 (학생이 직접 적은 것 — 가장 우선한다)\n{note}")
         if notice:
             parts.append(f"## iClass 공지에서 나온 이번 시험 정보 (교수님 공지 — 문제 유형·범위는 아래 분석보다 이걸 따른다)\n{notice}\n"
-                         "- 범위가 \"전체\"면 공지의 시험 범위 안에서만 낸다.\n"
+                         "- 범위가 \"전체\"면 공지의 시험 범위 안에서만 낸다. 범위가 \"9~14주차\"처럼 주차로만 적혀 있으면 "
+                         f"`data/syllabus/{subject}.md`의 주차별 계획(강의계획서)에서 그 주의 주제를 보고 강의 파일을 고른다.\n"
                          "- 공지에 OX·빈칸 같은 유형이 있으면 그 유형도 섞는다. 앱은 객관식(보기 4개)·서술형만 되니 "
                          "OX는 서술형으로 \"O/X와 그 이유\"를, 빈칸은 서술형으로 빈칸에 들어갈 말을 묻는다.")
         if guide:

@@ -215,7 +215,7 @@ def subject_delete(name: str) -> dict:
         try:
             recycle([d["materials"], d["texts"], d["studio"], STYLES / f"{name}.json", STYLES / f"{name}.note.txt",
                      STYLES / f"{name}.notice.txt", STYLES.parent / "notices" / f"{name}.json",
-                     STYLES.parent / "notices" / f"{name}.md"])
+                     STYLES.parent / "notices" / f"{name}.md", STYLES.parent / "syllabus" / f"{name}.md"])
         except ValueError:
             if backup and backup.exists():
                 backup.unlink()
