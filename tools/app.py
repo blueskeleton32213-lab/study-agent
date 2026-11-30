@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # tools/ 안의 모듈 (srs·engines·srv_* …)
 
 import engines  # noqa: E402
+import notices  # noqa: E402  iClass 공지 → 시험 날짜·범위·유형 (캘린더를 열 때)
 import plan  # noqa: E402  시험 대비 계획표 (data/plans, 계획 짜기·자동 체크·밀린 칸 다시 나누기는 스크립트가 한다)
 import srs  # noqa: E402  복습 카드는 Claude 없이 직접 처리
 from srv_ai import stop_claude, stream_claude, with_context, with_ground  # noqa: E402
@@ -385,6 +386,10 @@ class Handler(BaseHTTPRequestHandler):
         data.clear()  # 비밀번호를 메모리에 오래 두지 않는다
         return self._json(r, 200 if r["ok"] else 401)
 
+    def _post_notices_check(self, url):
+        """/api/notices/check — 캘린더를 열 때: iClass 공지를 읽어 시험 날짜·유형을 계획표·시험 스타일에 반영 (몇 시간에 한 번만)"""
+        return self._json(notices.check())
+
     def _post_iclass_sync(self, url):
         """/api/iclass/sync"""
         return self._iclass_sync()
@@ -694,10 +699,10 @@ class Handler(BaseHTTPRequestHandler):
             if ev["type"] not in ("text", "done", "session"):
                 send(ev)
         try:
-            guide, note, pool, picks = None, "", [], ""
+            guide, note, pool, picks, notice = None, "", [], "", ""
             if data.get("style", "exam") == "exam":
                 info = style_info(subject)
-                note, picks = info["note"], info["picks"]
+                note, picks, notice = info["note"], info["picks"], info["notice"]
                 guide = info["guide"] if info["analyzable"] else None  # 시험 자료를 지웠으면 예전 분석은 쓰지 않는다
                 pool = info["pool"] if info["analyzable"] else []
                 if info["analyzable"] and (info["stale"] or not guide):
@@ -705,7 +710,7 @@ class Handler(BaseHTTPRequestHandler):
                     what = f"시험·문제 파일 {len(info['files'])}개" + (" + 찝어준 문제" if picks else " + 강의 속 예제")
                     send({"type": "tool", "label": f"시험 스타일·문제 지도 분석 중 ({what}, 처음 한 번)"})
                     sres = {}
-                    stream_claude(style_prompt(subject, info["files"], note, picks), None, forward,
+                    stream_claude(style_prompt(subject, info["files"], note, picks, notice), None, forward,
                                   STYLE_SCHEMA, on_result=sres.update, slot="quiz", kind="style")
                     so = sres.get("structured_output") or {}
                     if so.get("guide"):
@@ -713,9 +718,9 @@ class Handler(BaseHTTPRequestHandler):
                         save_style(subject, guide, info["sig"], pool)
                         picked = sum(1 for p in pool if p.get("picked"))
                         send({"type": "tool", "label": f"시험 스타일 저장함 (문제 지도 {len(pool)}개, 시험에 뽑힌 문제 {picked}개) → 문제 만드는 중"})
-                send({"type": "style", "used": bool(guide or note), "files": len(info["files"]), "note": bool(note)})
+                send({"type": "style", "used": bool(guide or note or notice), "files": len(info["files"]), "note": bool(note)})
             prompt = quiz_prompt(subject, (data.get("scope") or "").strip(), n, data.get("level", "보통"),
-                                 data.get("qtype", "mix"), guide=guide, note=note, pool=pool, picks=picks)
+                                 data.get("qtype", "mix"), guide=guide, note=note, pool=pool, picks=picks, notice=notice)
             stream_claude(prompt, None, forward, QUIZ_SCHEMA, on_result=result.update, slot="quiz")
             qs = clean_questions((result.get("structured_output") or {}).get("questions") or [])
             if job_stopped("quiz"):
@@ -931,6 +936,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/stop": _post_stop,
         "/api/iclass/login": _post_iclass_login,
         "/api/iclass/sync": _post_iclass_sync,
+        "/api/notices/check": _post_notices_check,
         "/api/ai": _post_ai,
         "/api/onedrive": _post_onedrive,
         "/api/ai/login": _post_ai_login,

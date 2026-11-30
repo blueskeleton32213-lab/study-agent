@@ -91,6 +91,17 @@ function openPlan(opt = {}) {
   $("main").classList.add("planning"); $("#planv").hidden = false;
   if (document.activeElement) document.activeElement.blur();
   showCalendar();
+  checkNotices();
+}
+// 캘린더를 열 때: 서버가 iClass 공지를 읽어 시험 날짜·유형을 계획에 반영한다 (몇 시간에 한 번만 실제로 확인, 1~2분 걸릴 수 있어 기다리지 않음).
+// 바뀐 계획이 있으면 달력(또는 처음 화면 '오늘 할 일')을 다시 불러오고, 달력 위 알림 줄에 무엇이 바뀌었는지 뜬다
+async function checkNotices() {
+  let r;
+  try { r = await (await api("/api/notices/check", { method: "POST" })).json(); } catch { return; }
+  if (!r.changed?.length) return;
+  if (pv?.mode === "cal") return loadCalendar();
+  toast(r.msgs.join("\n"), 6000);
+  if (!pv && $("#todayPlans")) loadTodayPlans();
 }
 // 사이드바 화면(대화 기록·퀴즈·복습·스튜디오) 맨 위 단계에서 Esc = 계획표 달력. 계획 만들 과목이 없으면 그 화면만 닫기
 function goHome(close) {

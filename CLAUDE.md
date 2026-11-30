@@ -10,6 +10,7 @@
 - `data/styles/<과목>.note.txt` / `.json`: 시험 스타일 (내 메모 → 자료 분석 순으로 따른다)
 - `data/plans/<과목>.json`: 시험 계획표. **직접 편집 금지**, 보기는 `python tools/plan.py show <과목>` (앱 계획표 화면에서 만들고 고친다)
 - `studio/<과목>/`: 스튜디오 정리 자료. 파생 자료라 **출처로 인용하지 않는다**
+- `data/notices/<과목>.md`: iClass 공지사항 원문 (`## [작성일] 제목`). 캘린더를 열 때 앱이 받고, 시험 정보는 `data/styles/<과목>.notice.txt`·계획표 시험 날짜에 자동 반영된다. 시험 날짜·범위·유형 질문이면 여기서 찾고 출처는 `(iClass 공지 「제목」 11/24)`. 최신이 필요하면 `python tools/notices.py check --force`
 
 ## 자료 성격 (파일명으로 구분)
 - 강의: `Lecture`, `N주차`, `N강`, `Week`, `챕터`, 강의노트, 튜토리얼 / 시험 관련: 중간·기말·기출·모의고사·퀴즈·문제지·해설·solution·답안·형광펜 문항·시험대비

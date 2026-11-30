@@ -213,7 +213,9 @@ def subject_delete(name: str) -> dict:
             backup = d["materials"] / f"{name} 복습카드 백업.json"
             backup.write_text(json.dumps(gone, ensure_ascii=False, indent=1), encoding="utf-8")
         try:
-            recycle([d["materials"], d["texts"], d["studio"], STYLES / f"{name}.json", STYLES / f"{name}.note.txt"])
+            recycle([d["materials"], d["texts"], d["studio"], STYLES / f"{name}.json", STYLES / f"{name}.note.txt",
+                     STYLES / f"{name}.notice.txt", STYLES.parent / "notices" / f"{name}.json",
+                     STYLES.parent / "notices" / f"{name}.md"])
         except ValueError:
             if backup and backup.exists():
                 backup.unlink()

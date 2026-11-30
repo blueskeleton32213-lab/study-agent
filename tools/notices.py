@@ -1,0 +1,271 @@
+"""iClass 공지에서 시험 날짜·범위·유형을 뽑아 캘린더(계획표)와 시험 스타일에 반영한다.
+
+흐름 (캘린더를 열 때 앱이 check()를 부른다. 몇 시간에 한 번만 실제로 확인):
+  1. `iclass.py notices`로 과목별 공지사항 게시판의 새 글만 data/notices/<과목>.json에 받는다
+  2. 아직 안 본 글 중 시험 관련 글만 AI(가벼운 모델, 과목당 한 번)로 시험 정보를 뽑아 글마다 exams로 저장한다
+     (시험 단어가 없는 글은 AI 없이 exams=[]. AI가 실패한 글은 다음 확인 때 다시)
+  3. 과목마다 시험별(같은 시험은 나중 공지가 이긴다) 앞으로 볼 시험 정보를
+     - data/styles/<과목>.notice.txt  → 시험 스타일 퀴즈·기출 유형 분석이 '공지에서 나온 시험 정보'로 읽는다
+     - data/notices/<과목>.md         → 튜터가 Grep으로 찾는 공지 원문 (시험 범위·일정 질문의 출처)
+  4. 계획표가 있으면 그 계획의 시험(날짜가 가장 가까운 중간·기말)이 공지와 다르면 시험 날짜를 바꾸고 다시 나눈 뒤 알린다
+
+    python tools/notices.py check [--force]   # 위 1~4 (보통은 앱이 부름)
+    python tools/notices.py show <과목>        # 과목의 시험 정보 (공지에서 뽑은 것)
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import engines  # noqa: E402
+import plan  # noqa: E402
+from srv_core import NO_WINDOW, PYTHON  # noqa: E402  앱과 같은 파이썬 (pythonw면 python으로)
+
+NOTICES = ROOT / "data" / "notices"
+MATERIALS = ROOT / "materials"
+STYLES = ROOT / "data" / "styles"
+CHECKED = ROOT / "local" / "notices_checked.json"  # 마지막으로 확인한 시각 (컴퓨터마다 따로)
+EVERY = 3 * 3600  # 캘린더를 열어도 이 간격 안이면 다시 확인하지 않는다
+NEED_LOGIN = 3
+EXAM_RE = re.compile(r"시험|고사|중간|기말|퀴즈|quiz|exam|midterm|final|평가|범위", re.I)
+KINDS = ("중간", "기말", "퀴즈", "기타")
+KIND_NAME = {"중간": "중간고사", "기말": "기말고사", "퀴즈": "퀴즈", "기타": "시험"}
+MOVE_LIMIT = 21  # 계획의 시험 날짜와 이보다 멀리 떨어진 공지 시험은 다른 시험으로 보고 날짜를 옮기지 않는다
+
+EXAM_FIELDS = ("kind", "name", "date", "time", "place", "range", "format", "notes")
+SCHEMA = {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {
+    "id": {"type": "string"},
+    "exams": {"type": "array", "items": {"type": "object", "properties": {
+        "kind": {"type": "string", "enum": list(KINDS)},
+        "name": {"type": "string"}, "date": {"type": "string"}, "time": {"type": "string"}, "place": {"type": "string"},
+        "range": {"type": "string"}, "format": {"type": "string"}, "notes": {"type": "string"}},
+        "required": list(EXAM_FIELDS)}}},
+    "required": ["id", "exams"]}}}, "required": ["items"]}
+
+PROMPT = """아래는 대학 강의 「{subject}」의 iClass 공지사항이다. 글마다 **이 글이 알리는 시험**의 정보를 뽑는다.
+
+규칙:
+- 시험 = 중간고사·기말고사·퀴즈(쪽지시험 포함)·그 밖의 평가 시험. 과제·발표·세미나·휴강은 시험이 아니다.
+- 점수·성적 공개, 시험지 확인, 이의신청처럼 이미 본 시험의 뒷정리 글은 exams를 빈 배열로.
+- 한 글에 시험이 여럿이면(군 이러닝/일반 학생 일정이 따로 있는 것 포함) 일반 재학생 대면 시험만, 시험마다 하나씩.
+- kind: 중간 / 기말 / 퀴즈 / 기타. name: 공지에 쓰인 이름 그대로 짧게 (예: "기말고사", "2회차 퀴즈").
+- date: YYYY-MM-DD. 연도가 없으면 작성일 기준으로 가장 가까운 앞날로 정한다. 날짜가 바뀌었다는 글이면 바뀐 날짜.
+  기간이면 첫날. 공지에 날짜가 없으면 "" (추측하지 않는다). 주차만 있으면 ""로 두고 notes에 "15주차 목요일"처럼.
+- time·place: 공지 그대로 (없으면 ""). range: 시험 범위 (예: "9~14주차 수업"). format: 문제 유형·형식
+  (예: "OX퀴즈, 주관식 및 서술형", "객관식 20문항, 온라인"). notes: 오픈북 여부·준비물·계산기 같은 그 밖의 시험 조건 한 줄.
+- 공지에 없는 내용은 ""로 둔다. 모든 글의 id를 빠짐없이 돌려준다.
+
+{items}"""
+
+
+def read_json(p: Path, default):
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def store_path(subject: str) -> Path:
+    if not subject or "/" in subject or "\\" in subject or subject.startswith("."):
+        raise ValueError("잘못된 과목이에요")
+    return NOTICES / f"{subject}.json"
+
+
+def save_store(store: dict) -> None:
+    p = store_path(store["subject"])
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(store, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(p)
+
+
+def fetch() -> dict:
+    """iclass.py notices를 따로 실행 (앱 서버 안에서 requests·로그인 쿠키를 직접 다루지 않게, 자료 받기와 같은 방식)"""
+    r = subprocess.run([PYTHON, str(ROOT / "tools" / "iclass.py"), "notices"], cwd=ROOT, capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", timeout=300,
+                       creationflags=NO_WINDOW)
+    if r.returncode == NEED_LOGIN:
+        return {"login": True}
+    if r.returncode != 0:
+        return {"error": (r.stderr or r.stdout).strip()[-300:] or "공지를 받지 못했어요"}
+    last = (r.stdout.strip().splitlines() or ["{}"])[-1]
+    try:
+        return json.loads(last)
+    except json.JSONDecodeError:
+        return {}
+
+
+def extract(subject: str, items: list[dict]) -> dict[str, list]:
+    """시험 관련 글들의 시험 정보 {글 id: [시험]} — 과목당 AI 한 번 (가벼운 모델)"""
+    body = "\n\n".join(f"### id={it['id']} / 작성일 {it.get('date', '')} / 제목: {it.get('title', '')}\n{it.get('body', '')[:2500]}"
+                       for it in items)
+    data = engines.run_once("digest", PROMPT.format(subject=subject, items=body), schema=SCHEMA, timeout=300)
+    out = {}
+    for row in (data.get("structured_output") or {}).get("items") or []:
+        exams = [{k: str(e.get(k) or "").strip() for k in EXAM_FIELDS} for e in row.get("exams") or []]
+        for e in exams:
+            if e["kind"] not in KINDS:
+                e["kind"] = "기타"
+            try:
+                dt.date.fromisoformat(e["date"])
+            except ValueError:
+                e["date"] = ""
+        out[str(row.get("id"))] = exams
+    if not out:
+        raise ValueError(str(data.get("result") or "시험 정보를 뽑지 못했어요")[-300:])
+    return out
+
+
+def analyze(store: dict) -> bool:
+    """아직 안 본 글에 exams를 채운다. 바뀌었으면 True"""
+    todo = [it for it in store.get("items", []) if "exams" not in it]
+    if not todo:
+        return False
+    exam_like = [it for it in todo if EXAM_RE.search(f"{it.get('title', '')} {it.get('body', '')}")]
+    for it in todo:
+        if it not in exam_like:
+            it["exams"] = []
+    if exam_like:
+        try:
+            got = extract(store["subject"], exam_like)
+        except (RuntimeError, TimeoutError, OSError, ValueError) as exc:
+            print(f"[{store['subject']}] 시험 정보 뽑기 실패 (다음에 다시): {exc}", file=sys.stderr)
+            return len(exam_like) < len(todo)
+        for it in exam_like:
+            it["exams"] = got.get(it["id"], [])
+    return True
+
+
+def exams_of(store: dict) -> list[dict]:
+    """시험별 최신 정보. 같은 시험(종류·이름)을 여러 공지가 말하면 나중 공지가 이기고, 빈 칸만 예전 공지로 채운다."""
+    merged: dict[tuple, dict] = {}
+    for it in sorted(store.get("items", []), key=lambda x: (x.get("date", ""), int(x["id"]))):  # 오래된 글부터
+        for e in it.get("exams") or []:
+            key = (e["kind"], re.sub(r"\s+", "", e["name"]) if e["kind"] in ("퀴즈", "기타") else "")
+            old = merged.get(key, {})
+            merged[key] = {**old, **{k: v for k, v in e.items() if v}, "kind": e["kind"],
+                           "from": it.get("title", ""), "posted": it.get("date", "")}
+    return sorted(merged.values(), key=lambda e: e.get("date") or "9999")
+
+
+def upcoming(exams: list[dict]) -> list[dict]:
+    """앞으로 볼 시험 (날짜를 모르면 최근 두 달 안의 공지만)"""
+    now = plan.today()
+    soon = (now - dt.timedelta(days=60)).isoformat()
+    return [e for e in exams if (e.get("date") or "") >= now.isoformat() or (not e.get("date") and e["posted"] >= soon)]
+
+
+def md_date(iso: str) -> str:
+    d = dt.date.fromisoformat(iso)
+    return f"{d.month}/{d.day}({'월화수목금토일'[d.weekday()]})"
+
+
+def exam_line(e: dict) -> str:
+    when = " ".join(x for x in (md_date(e["date"]) if e.get("date") else "", e.get("time", ""), e.get("place", "")) if x)
+    parts = [f"- {e.get('name') or KIND_NAME[e['kind']]}" + (f": {when}" if when else "")]
+    parts += [f"범위: {e['range']}" if e.get("range") else "", f"유형: {e['format']}" if e.get("format") else "",
+              e.get("notes", "")]
+    return " / ".join(p for p in parts if p) + f" (iClass 공지 「{e['from']}」 {e['posted']})"
+
+
+def write_files(store: dict, exams: list[dict]) -> bool:
+    """시험 스타일용 시험 정보와 튜터용 공지 원문. 시험 정보가 바뀌었으면 True"""
+    subject = store["subject"]
+    md = [f"# {subject} iClass 공지사항 (최신 글 먼저, 받은 때: {time.strftime('%Y-%m-%d %H:%M')})\n"]
+    for it in store.get("items", []):
+        md.append(f"## [{it.get('date', '')}] {it.get('title', '')}\n{it.get('body', '')}\n")
+    store_path(subject).with_suffix(".md").write_text("\n".join(md), encoding="utf-8")
+    p = STYLES / f"{subject}.notice.txt"
+    text = "\n".join(exam_line(e) for e in upcoming(exams))
+    old = p.read_text(encoding="utf-8").strip() if p.exists() else ""
+    if text == old:
+        return False
+    if text:
+        STYLES.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+    elif p.exists():
+        p.unlink()
+    return True
+
+
+def target(pl: dict, exams: list[dict]) -> dict | None:
+    """계획의 시험에 해당하는 공지 시험: 날짜가 있는 앞으로의 중간·기말 중 계획 날짜와 가장 가까운 것 (MOVE_LIMIT일 안)"""
+    cur = dt.date.fromisoformat(pl["exam"])
+    cands = [e for e in exams if e["kind"] in ("중간", "기말") and e.get("date") and e["date"] > plan.today().isoformat()]
+    best = min(cands, key=lambda e: abs((dt.date.fromisoformat(e["date"]) - cur).days), default=None)
+    return best if best and abs((dt.date.fromisoformat(best["date"]) - cur).days) <= MOVE_LIMIT else None
+
+
+def apply_plan(subject: str, exams: list[dict], info_changed: bool) -> str:
+    """계획표에 반영하고 알릴 말을 돌려준다 (없으면 "")"""
+    pl = plan.load(subject)
+    if not pl or pl["exam"] < plan.today().isoformat():
+        return ""
+    msg = ""
+    e = target(pl, exams)
+    if e and e["date"] != pl["exam"]:
+        before = pl["exam"]
+        plan.move_exam(pl, e["date"])
+        msg = f"iClass 공지 「{e['from']}」에 따라 시험 날짜를 {md_date(before)} → {md_date(e['date'])}로 바꾸고 다시 나눴어요"
+    elif info_changed and upcoming(exams):
+        msg = "iClass 공지에서 시험 정보(범위·유형)를 가져왔어요. 시험 스타일 퀴즈가 이걸 따라요"
+    if msg:
+        plan.set_notice(pl, msg)
+        plan.save(pl)
+    return msg
+
+
+_lock = threading.Lock()
+
+
+def check(force: bool = False) -> dict:
+    """캘린더를 열 때 부른다. {changed: 계획이 바뀐 과목들, msgs, login?, skipped?}"""
+    if not _lock.acquire(blocking=False):
+        return {"skipped": "busy"}
+    try:
+        last = read_json(CHECKED, {}).get("at", 0)
+        if not force and time.time() - last < EVERY:
+            return {"skipped": "recent"}
+        res = fetch()
+        if res.get("login") or res.get("error"):  # 시각을 남기지 않아야 로그인하고 다시 열면 바로 확인한다
+            return res
+        CHECKED.parent.mkdir(parents=True, exist_ok=True)
+        CHECKED.write_text(json.dumps({"at": time.time(), "result": res}, ensure_ascii=False), encoding="utf-8")
+        changed, msgs = [], []
+        for p in sorted(NOTICES.glob("*.json")) if NOTICES.exists() else []:
+            store = read_json(p, None)
+            if not isinstance(store, dict) or not store.get("subject") or not (MATERIALS / store["subject"]).is_dir():
+                continue  # 앱에서 지운 과목(iClass에는 아직 있음)은 시험 정보를 다시 만들지 않는다
+            if analyze(store):
+                save_store(store)
+            exams = exams_of(store)
+            msg = apply_plan(store["subject"], exams, write_files(store, exams))
+            if msg:
+                changed.append(store["subject"])
+                msgs.append(f"{store['subject']}: {msg}")
+        return {"changed": changed, "msgs": msgs}
+    finally:
+        _lock.release()
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    if len(sys.argv) >= 2 and sys.argv[1] == "check":
+        print(json.dumps(check("--force" in sys.argv), ensure_ascii=False, indent=1))
+    elif len(sys.argv) >= 3 and sys.argv[1] == "show":
+        store = read_json(store_path(sys.argv[2]), {})
+        print("\n".join(exam_line(e) for e in exams_of(store)) or "공지에서 찾은 시험 정보가 없어요")
+    else:
+        print(__doc__)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

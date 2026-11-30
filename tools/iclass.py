@@ -6,6 +6,8 @@
   python tools/iclass.py courses    → 이번 학기 수강 과목 목록
   python tools/iclass.py sync [--dry] [과목 이름 일부 ...]  → 새 자료(PDF·PPTX·DOCX)만 materials/<과목>/에 받기
                                        (--dry: 받지 않고 목록만. 과목을 안 적으면 전부)
+  python tools/iclass.py notices [과목 이름 일부 ...] → 과목별 '공지사항 게시판' 첫 쪽의 새 글만 data/notices/<과목>.json에 받기
+                                       (시험 날짜·유형을 뽑아 계획표에 반영하는 건 tools/notices.py)
   python tools/iclass.py explore <과목 이름 일부>   → (개발용) 과목 페이지의 링크 구조 출력
 로그인이 풀려 있으면 종료 코드 3과 함께 '로그인 필요'를 출력한다.
 
@@ -235,18 +237,97 @@ def cmd_sync(args: list[str]) -> None:
           + (f" / 다운로드 막힌 자료 {len(viewer_only)}개 (직접 넣어야 함)" if viewer_only else ""))
 
 
+NOTICES = ROOT / "data" / "notices"  # 과목별 공지 {board, items: [{id, title, date, body, url, (exams)}]} 최신 글 먼저
+
+
+def subject_folder(subj: str) -> str:
+    """iClass 과목 이름 → materials/의 폴더 이름. '인공지능확률론'과 '인공지능 확률론'처럼 띄어쓰기만 다르면 있는 폴더를 쓴다."""
+    key = subj.replace(" ", "")
+    if MATERIALS.exists():
+        for d in MATERIALS.iterdir():
+            if d.is_dir() and d.name.replace(" ", "") == key:
+                return d.name
+    return subj
+
+
+def html_text(h: str) -> str:
+    """글 본문 HTML → 줄바꿈을 살린 텍스트"""
+    h = re.sub(r"<(script|style)[\s\S]*?</\1>", "", h, flags=re.I)
+    h = re.sub(r"<br\s*/?>|</(p|div|li|tr|h\d)>", "\n", h, flags=re.I)
+    lines = (re.sub(r"[ \t\xa0]+", " ", unescape(re.sub(r"<[^>]+>", "", ln))).strip() for ln in h.split("\n"))
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def div_inner(html: str, cls: str) -> str:
+    """class가 cls인 첫 div의 안쪽 HTML (안에 div가 겹쳐 있어도 짝을 맞춰 끝을 찾는다)"""
+    m = re.search(rf'<div[^>]*class="{cls}"[^>]*>', html)
+    if not m:
+        return ""
+    depth, pos = 1, m.end()
+    for t in re.finditer(r"<(/?)div\b", html[pos:]):
+        depth += -1 if t.group(1) else 1
+        if depth == 0:
+            return html[pos:pos + t.start()]
+    return html[pos:]
+
+
+def board_rows(html: str) -> list[dict]:
+    """게시판 목록의 글 줄: 글 번호(bwid)·제목·작성일"""
+    out, seen = [], set()
+    for row in re.findall(r"<tr[^>]*>([\s\S]*?)</tr>", html):
+        a = re.search(r"href=['\"][^'\"]*ubboard/article\.php\?id=\d+&(?:amp;)?bwid=(\d+)[^'\"]*['\"][^>]*>([\s\S]*?)</a>", row)
+        d = re.search(r"(\d{4}-\d{2}-\d{2})", row)
+        if a and a.group(1) not in seen:
+            seen.add(a.group(1))
+            out.append({"id": a.group(1), "title": html_text(a.group(2)), "date": d.group(1) if d else ""})
+    return out
+
+
+def cmd_notices(args: list[str]) -> None:
+    """과목마다 공지사항 게시판 첫 쪽에서 아직 안 받은 글만 본문까지 받는다. 이미 받은 글(시험 정보 분석 결과 포함)은 그대로 둔다."""
+    s, r = logged_in_session()
+    got = {}
+    for c in course_links(r.text):
+        subj = subject_name(c["name"])
+        if not subj or (args and not any(n in subj for n in args)):
+            continue
+        subj = subject_folder(subj)
+        page = get(s, c["url"])
+        board = next((bid for bid, inner in re.findall(
+            r"<a[^>]*href=['\"][^'\"]*ubboard/view\.php\?id=(\d+)['\"][^>]*>([\s\S]*?)</a>", page.text)
+            if "공지사항 게시판" in html_text(inner)), None)  # 위쪽 메뉴의 '공지사항'(id=1)은 학교 전체 공지라 뺀다
+        if not board:
+            continue
+        path = NOTICES / f"{subj}.json"
+        try:
+            store = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            store = {}
+        have = {it["id"] for it in store.get("items", [])}
+        new = []
+        for row in board_rows(get(s, f"{BASE}/mod/ubboard/view.php?id={board}").text):
+            if row["id"] in have:
+                continue
+            url = f"{BASE}/mod/ubboard/article.php?id={board}&bwid={row['id']}"
+            new.append({**row, "body": html_text(div_inner(get(s, url).text, "text_to_html"))[:6000], "url": url})
+        if new or not path.exists():
+            items = sorted(new + store.get("items", []), key=lambda it: (it.get("date", ""), int(it["id"])), reverse=True)
+            NOTICES.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"subject": subj, "board": board, "items": items}, ensure_ascii=False, indent=1),
+                            encoding="utf-8")
+        got[subj] = len(new)
+        print(f"[{subj}] 새 공지 {len(new)}개" + "".join(f"\n  + {it['date']} {it['title']}" for it in new), flush=True)
+    save_state(s)
+    print(json.dumps({"new": got}, ensure_ascii=False))
+
+
 def main() -> None:
     cmd, *args = sys.argv[1:] or ["courses"]
-    if cmd == "login":
-        cmd_login()
-    elif cmd == "courses":
-        cmd_courses()
-    elif cmd == "sync":
-        cmd_sync(args)
-    elif cmd == "explore":
-        cmd_explore(args)
-    else:
+    cmds = {"login": lambda: cmd_login(), "courses": lambda: cmd_courses(), "sync": lambda: cmd_sync(args),
+            "notices": lambda: cmd_notices(args), "explore": lambda: cmd_explore(args)}
+    if cmd not in cmds:
         print(f"알 수 없는 명령: {cmd}"); sys.exit(2)
+    cmds[cmd]()
 
 
 if __name__ == "__main__":

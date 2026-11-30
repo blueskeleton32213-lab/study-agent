@@ -65,6 +65,10 @@ def patterns_base(subject: str) -> str:
     """기출 유형 분석이 퀴즈 탭의 시험 스타일 분석(data/styles)과 찝어준 문제를 바탕으로 하게 한다"""
     info = style_info(subject)
     parts = []
+    if info["notice"]:
+        parts.append(f"""### iClass 공지에서 나온 이번 시험 정보 (교수님 공지 — 범위·문제 유형은 이걸 따른다)
+{info["notice"]}
+- 문서 맨 앞 `## 이번 시험`에 위 정보(날짜·범위·유형·조건)를 짧게 적고 출처는 「iClass 공지 제목」으로 단다. 유형별 정리·대비 전략은 공지의 범위와 문제 유형에 맞춘다.""")
     if info["picks"]:
         parts.append(f"""### 교수님이 찝어준 문제 (학생이 적은 것 — 이 과목은 이 문제들만 시험에 나온다)
 {info["picks"]}

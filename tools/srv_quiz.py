@@ -95,8 +95,10 @@ def style_info(subject: str) -> dict:
             rec = None
     note_path = STYLES / f"{subject}.note.txt"  # 사용자가 직접 적은 교수님 출제 스타일 (분석과 별도로 보관)
     note = note_path.read_text(encoding="utf-8").strip() if note_path.exists() else ""
+    notice_path = STYLES / f"{subject}.notice.txt"  # iClass 공지에서 뽑은 시험 날짜·범위·유형 (tools/notices.py가 씀)
+    notice = notice_path.read_text(encoding="utf-8").strip() if notice_path.exists() else ""
     analyzable = bool(files) or bool(picks)  # 시험 자료가 없어도 찝어준 문제가 있으면 분석한다
-    return {"subject": subject, "files": [f.name for f in files], "has_exam": bool(files), "note": note,
+    return {"subject": subject, "files": [f.name for f in files], "has_exam": bool(files), "note": note, "notice": notice,
             "picks": picks, "analyzable": analyzable,
             "analyzed": rec.get("created") if rec else None, "guide": rec.get("guide") if rec else None,
             "pool": (rec.get("pool") or []) if rec else [],
@@ -104,7 +106,7 @@ def style_info(subject: str) -> dict:
             "stale": analyzable and (not rec or rec.get("files") != sig), "sig": sig}
 
 
-def style_prompt(subject: str, files: list[str], note: str = "", picks: str = "") -> str:
+def style_prompt(subject: str, files: list[str], note: str = "", picks: str = "", notice: str = "") -> str:
     names = "\n".join(f"- {n} → texts/{subject}/{Path(n).with_suffix('.md').name}" for n in files) or "- (파일명으로 찾은 시험·문제 파일 없음)"
     picks_block = f"""
 
@@ -125,7 +127,8 @@ def style_prompt(subject: str, files: list[str], note: str = "", picks: str = ""
 - 시험·문제 파일 (파일명으로 찾음, **모두** 읽는다):
 {names}
 - 강의 파일 목록: cache/목차/{subject}.md
-- 교수님 출제 메모 (학생이 적은 것, 가장 우선): {note or "없음"}{picks_block}
+- 교수님 출제 메모 (학생이 적은 것, 가장 우선): {note or "없음"}
+- iClass 공지에서 나온 이번 시험 정보 (교수님 공지 — 범위·문제 유형은 시험 파일 분석보다 이걸 따른다): {notice or "없음"}{picks_block}
 
 ## 1단계: 문제 찾기 (토큰 절약 — 강의 원문을 통째로 읽지 않는다)
 A. 따로 준 문제: 위 시험·문제 파일을 읽는다. 해설·정답·solution 파일이 있으면 어느 문제의 답인지 짝짓는다.
@@ -181,7 +184,7 @@ def save_note(subject: str, note: str, kind: str = "note") -> None:
 
 
 def quiz_prompt(subject: str, scope: str, n: int, level: str, qtype: str, *, guide: str | None = None,
-                note: str = "", pool: list | None = None, picks: str = "") -> str:
+                note: str = "", pool: list | None = None, picks: str = "", notice: str = "") -> str:
     style_block = ""
     if picks:
         style_block += f"""
@@ -198,11 +201,16 @@ def quiz_prompt(subject: str, scope: str, n: int, level: str, qtype: str, *, gui
 {pool_text(pool)}
 - 범위 안에 ★ 문제가 있으면 그 문제들을 **먼저** 출제한다. 원문 그대로가 아니라 숫자·조건을 바꾼 변형으로 내고, 문제 끝에 "(연습문제 5 변형)"처럼 원래 문제를 밝힌다. 원래 문제는 위치를 보고 그 쪽만 읽는다.
 {rest}"""
-    if guide or note:
+    if guide or note or notice:
         qtype_text = "이 과목 시험 스타일의 유형 비율대로" if qtype == "mix" else QTYPES.get(qtype, QTYPES["mix"])
         parts = []
         if note:
             parts.append(f"## 교수님 출제 스타일 (학생이 직접 적은 것 — 가장 우선한다)\n{note}")
+        if notice:
+            parts.append(f"## iClass 공지에서 나온 이번 시험 정보 (교수님 공지 — 문제 유형·범위는 아래 분석보다 이걸 따른다)\n{notice}\n"
+                         "- 범위가 \"전체\"면 공지의 시험 범위 안에서만 낸다.\n"
+                         "- 공지에 OX·빈칸 같은 유형이 있으면 그 유형도 섞는다. 앱은 객관식(보기 4개)·서술형만 되니 "
+                         "OX는 서술형으로 \"O/X와 그 이유\"를, 빈칸은 서술형으로 빈칸에 들어갈 말을 묻는다.")
         if guide:
             parts.append(f"## 시험 자료에서 분석한 스타일{' (위 메모와 다르면 메모를 따른다)' if note else ''}\n{guide}")
         style_block += "\n\n" + "\n\n".join(parts) + f"""
@@ -213,7 +221,7 @@ def quiz_prompt(subject: str, scope: str, n: int, level: str, qtype: str, *, gui
 - 내용은 강의자료 범위에서 새로 만든다. 기출·모의고사 문항을 숫자만 바꿔 그대로 옮기지 않는다 (구조와 형식은 같아도 된다).
 - 소문항이 있는 문제는 하나의 서술형(short)으로 만들고, answer에 소문항별 모범답안을 모두 쓴다."""
     return f"""[퀴즈 출제 — 앱 화면용, 결과는 JSON으로만]
-과목: {subject} / 범위: {scope or "전체"} / 문제 수: {n} / 난이도: {level} ({LEVELS.get(level, LEVELS["보통"])}) / 유형: {"시험 스타일을 따름" if (guide or note) and qtype == "mix" else QTYPES.get(qtype, QTYPES["mix"])}{style_block}
+과목: {subject} / 범위: {scope or "전체"} / 문제 수: {n} / 난이도: {level} ({LEVELS.get(level, LEVELS["보통"])}) / 유형: {"시험 스타일을 따름" if (guide or note or notice) and qtype == "mix" else QTYPES.get(qtype, QTYPES["mix"])}{style_block}
 
 출제 규칙:
 1. 범위에 해당하는 강의자료 내용에서만 출제한다. 범위가 "전체"면 강의 전반에 고르게.

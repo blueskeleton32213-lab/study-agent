@@ -559,6 +559,29 @@ def set_notice(plan: dict, text: str) -> None:
     plan["noticeDate"] = iso
 
 
+def move_exam(plan: dict, exam: str) -> None:
+    """시험 날짜만 바꾼다 (iClass 공지에서 날짜가 바뀌었을 때). 체크한 칸은 그대로 두고,
+    복습 기간을 새 시험 날짜 앞으로 다시 잡아 안 한 복습 칸을 옮긴 뒤 남은 진도를 다시 나눈다."""
+    exam_d = dt.date.fromisoformat(exam)
+    if exam_d <= today():
+        raise ValueError("시험 날짜는 내일 이후여야 해요")
+    plan["exam"] = exam
+    days = study_days(today(), exam_d, plan["off"])
+    if not days:
+        return
+    past = [d for d in plan["reviewDays"] if d < today().isoformat()]  # 이미 지난 복습 날은 기록으로 남긴다
+    rev = days[len(days) - review_count(len(days)):]
+    plan["reviewDays"] = past + [d.isoformat() for d in rev]
+    left = [t for t in plan["tasks"] if not t["done"] and t["kind"] not in PROGRESS]
+    olds = sorted({t["date"] for t in left})
+    # 복습 칸 묶음의 순서(유형 분석 → 시험 스타일 퀴즈 → 요약)를 지키며 새 복습 날의 뒤쪽부터 싣는다
+    # (앞 묶음을 이미 했으면 남은 요약 칸은 시험 바로 전날에). 묶음이 복습 날보다 많으면 고르게 겹친다
+    for t in left:
+        i, n = olds.index(t["date"]), len(olds)
+        t["date"] = (rev[len(rev) - n + i if n <= len(rev) else i * len(rev) // n] if rev else days[-1]).isoformat()
+    respread(plan)
+
+
 def replan(plan: dict) -> bool:
     """어제까지 못 한 진도가 있으면 다시 나눈다"""
     iso = today().isoformat()
