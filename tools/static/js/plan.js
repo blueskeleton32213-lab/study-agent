@@ -1,6 +1,6 @@
 // 시험 계획표
 /* ── 시험 계획표: 시험 날짜에서 거꾸로 짠 하루 할 일 (계획 짜기·자동 체크·밀린 칸 다시 나누기는 서버의 tools/plan.py) ── */
-var pv = null; // { subject, data: { plan, candidates }, setup, form }  (var: 다른 화면 코드가 먼저 불러도 되게)
+var pv = null; // { mode: "cal"|"setup", cal, subject·data·form(계획 짜기 화면) }  (var: 다른 화면 코드가 먼저 불러도 되게)
 const WEEK = ["월", "화", "수", "목", "금", "토", "일"];  // plan.py와 같은 순서 (월=0)
 const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const fromIso = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
@@ -54,9 +54,8 @@ function bindTasks(root, tasks, subject) {
 }
 async function togglePlanTask(subject, t) {
   try {
-    const r = await (await api("/api/plan/toggle", { method: "POST", body: JSON.stringify({ subject, id: t.id, done: !t.done }) })).json();
+    await api("/api/plan/toggle", { method: "POST", body: JSON.stringify({ subject, id: t.id, done: !t.done }) });
     if (pv?.mode === "cal") loadCalendar();
-    else if (pv && pv.subject === subject) { pv.data.plan = r.plan; renderPlan(); }
   } catch (e) { return toast(e.message); }
   loadTodayPlans();
 }
@@ -80,50 +79,50 @@ function planGo(subject, t) {
   }
 }
 
-// opt.subject가 있으면 그 과목 '과목별' 보기로, 없으면 모든 과목 달력으로
+// 모든 과목 달력. opt.subject가 있으면 그 과목만 걸러서
 function openPlan(opt = {}) {
   if (rv || rl) closeReview();
   if (qz || ql) closeQuiz();
   if (st) closeStudio();
   if (hv) closeHistory();
   if (rv || quizShown() || studioShown()) return;
-  const subs = state.subjects.filter(s => s.files.length);
-  if (!subs.length) return toast("먼저 과목을 만들고 자료를 넣어주세요");
-  const subject = opt.subject && subs.some(s => s.name === opt.subject) ? opt.subject : subs.some(s => s.name === current) ? current : subs[0].name;
-  pv = { subject, data: null, setup: false, form: null, mode: opt.subject ? "subj" : "cal", cal: { plans: null, sel: isoDay(new Date()), only: null } };
-  const sel = $("#pvSubj"); sel.innerHTML = "";
-  for (const s of subs) { const o = document.createElement("option"); o.textContent = s.name; o.selected = s.name === subject; sel.append(o); }
+  if (!state.subjects.some(s => s.files.length)) return toast("먼저 과목을 만들고 자료를 넣어주세요");
+  pv = { mode: "cal", subject: null, data: null, form: null, cal: { plans: null, sel: isoDay(new Date()), only: opt.subject || null } };
   $("main").classList.add("planning"); $("#planv").hidden = false;
   if (document.activeElement) document.activeElement.blur();
-  setPlanMode(pv.mode);
+  showCalendar();
 }
-function setPlanMode(m) {
-  pv.mode = m;
-  $("#planv").classList.toggle("cal-mode", m === "cal");
-  $("#pvMode").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
-  if (m === "cal") loadCalendar(); else { pv.setup = false; loadPlan(); }
+function setPlanHead(title, back) {
+  $("#planv").classList.toggle("cal-mode", !back);
+  $("#pvTitle").textContent = title;
+  $("#pvExit").innerHTML = icon(back ? "back" : "close");
+  $("#pvExit").title = back ? "달력으로 (Esc)" : "닫기 (Esc)";
 }
-$("#pvMode").onclick = e => { const b = e.target.closest("button"); if (b && pv && b.dataset.m !== pv.mode) setPlanMode(b.dataset.m); };
-// 달력에서 과목 하나를 '과목별'로 (만들기·다시 짜기·자세히)
-function planSubject(subject) { pv.subject = subject; $("#pvSubj").value = subject; setPlanMode("subj"); }
+function showCalendar() {
+  pv.mode = "cal"; pv.subject = pv.data = pv.form = null;
+  pv.cal.plans = null;  // 계획 짜기 화면에서 돌아올 때 폼이 남아 보이지 않게 '불러오는 중'부터
+  setPlanHead("시험 계획표", false);
+  loadCalendar();
+}
+// 한 과목 계획 만들기·다시 짜기 (시험 날짜·쉬는 요일·범위). 다 하거나 취소하면 달력으로
+async function openPlanSetup(subject) {
+  pv.mode = "setup"; pv.subject = subject; pv.data = null;
+  const me = pv, still = () => pv === me && me.mode === "setup" && me.subject === subject;
+  setPlanHead(`${subject} 계획`, true);
+  $("#pvStage").innerHTML = '<div class="st-wrap"><div class="typing">불러오는 중</div></div>';
+  let data;
+  try { data = await (await api(`/api/plan?subject=${encodeURIComponent(subject)}`)).json(); }
+  catch (e) { if (still()) $("#pvStage").innerHTML = `<div class="st-wrap"><div class="blank">${esc(e.message)}</div></div>`; return; }
+  if (!still()) return;
+  pv.data = data;
+  setPlanHead(`${subject} ${data.plan ? "계획 다시 짜기" : "계획 만들기"}`, true);
+  startPlanSetup();
+}
 function closePlan() {
   pv = null; $("main").classList.remove("planning"); $("#planv").hidden = true;
   if ($("#todayPlans")) loadTodayPlans();
 }
-async function loadPlan() {
-  const me = pv;
-  $("#pvTools").innerHTML = "";
-  $("#pvStage").innerHTML = '<div class="st-wrap"><div class="typing">불러오는 중</div></div>';
-  let data;
-  try { data = await (await api(`/api/plan?subject=${encodeURIComponent(me.subject)}`)).json(); }
-  catch (e) { if (pv === me) $("#pvStage").innerHTML = `<div class="st-wrap"><div class="blank">${esc(e.message)}</div></div>`; return; }
-  if (pv !== me) return;
-  pv.data = data; renderPlan.scrolled = false;  // 열 때마다 오늘 칸으로 한 번 내려간다
-  if (!data.plan) startPlanSetup();
-  else renderPlan();
-}
-$("#pvSubj").onchange = e => { if (pv) { pv.subject = e.target.value; pv.setup = false; loadPlan(); } };
-$("#pvExit").onclick = () => closePlan();
+$("#pvExit").onclick = () => pv?.mode === "setup" ? showCalendar() : closePlan();
 
 function startPlanSetup() {
   const p = pv.data.plan, c = pv.data.candidates;
@@ -137,8 +136,7 @@ function startPlanSetup() {
   pv.form.future = fc && fc.count - gone > 0
     ? { start: h.next, count: fc.count - gone, first: isoDay(new Date(Math.max(fromIso(fc.first).getTime() + gone * fc.every * 864e5, Date.now()))), every: fc.every }
     : { start: h.next, count: 0, first: isoDay(d7), every: 7 };
-  pv.setup = true;
-  renderPlan();
+  renderPlanSetup();
 }
 function planEstimate() {
   const f = pv.form, c = pv.data.candidates.filter(x => f.files.has(x.file));
@@ -152,7 +150,7 @@ function planEstimate() {
 }
 function renderPlanSetup() {
   const f = pv.form, c = pv.data.candidates, p = pv.data.plan;
-  $("#pvTools").innerHTML = ""; $("#pvStage").scrollTop = 0;
+  $("#pvStage").scrollTop = 0;
   const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
   const fileRows = c.length ? c.map((x, i) => `<label class="pv-file">
       <input type="checkbox" data-k="${i}" ${f.files.has(x.file) ? "checked" : ""}>
@@ -180,7 +178,7 @@ function renderPlanSetup() {
       <p class="full meta" id="pvFutInfo" style="margin:0"></p>
     </div>
     <div class="pv-sum"><span class="tx" id="pvEst"></span>
-      <span style="display:flex;gap:8px;margin-left:auto">${p ? '<button class="btn" id="pvCancel">취소</button>' : ""}
+      <span style="display:flex;gap:8px;margin-left:auto"><button class="btn" id="pvCancel">취소</button>
       <button class="btn primary" id="pvMake">${p ? "다시 짜기" : "계획 만들기"}</button></span></div>
   </div>`;
   const est = () => {
@@ -208,68 +206,32 @@ function renderPlanSetup() {
   $("#pvFutStart").onchange = e => { fu.start = Math.max(1, +e.target.value || hint.next); futInfo(); };
   $("#pvFutFirst").onchange = e => { fu.first = e.target.value || fu.first; futInfo(); };
   $("#pvFutEvery").onchange = e => { fu.every = +e.target.value; futInfo(); };
-  const cancel = $("#pvCancel"); if (cancel) cancel.onclick = () => { pv.setup = false; renderPlan(); };
+  $("#pvCancel").onclick = showCalendar;
   $("#pvMake").onclick = makePlan;
 }
 async function makePlan() {
-  const f = pv.form, me = pv;
+  const f = pv.form, me = pv, subject = me.subject;
   if (!f.files.size && !f.future.count) return toast("시험 범위 강의자료를 하나 이상 골라주세요");
   if (pv.data.plan && !(await ask({ title: "계획을 다시 짤까요?", desc: "지금 계획의 체크 표시는 없어지고 오늘부터 새로 나눠요.", ok: "다시 짜기" }))) return;
   const files = pv.data.candidates.filter(x => f.files.has(x.file)).map(x => x.file);
-  let r;
-  try { r = await (await api("/api/plan/make", { method: "POST", body: JSON.stringify({ subject: me.subject, exam: f.exam, off: [...f.off], files, future: f.future }) })).json(); }
+  try { await api("/api/plan/make", { method: "POST", body: JSON.stringify({ subject, exam: f.exam, off: [...f.off], files, future: f.future }) }); }
   catch (e) { return toast(e.message, 4000); }
-  if (pv !== me) return;
-  pv.data.plan = r.plan; pv.setup = false;
-  pv.cal.sel = isoDay(new Date()); setPlanMode("cal");
-  toast(`${me.subject} 계획을 만들었어요. 달력에 다른 과목과 같이 보여요`, 3500); loadTodayPlans();
+  loadTodayPlans();
+  if (pv !== me || me.subject !== subject) return;
+  pv.cal.sel = isoDay(new Date());
+  if (pv.cal.only !== subject) pv.cal.only = null;  // 다른 과목만 걸러 보던 중이면 풀어서 방금 만든 계획도 보이게
+  showCalendar();
+  toast(`${subject} 계획을 만들었어요. 달력에 다른 과목과 같이 보여요`, 3500);
 }
-async function deletePlan() {
+async function deletePlan(subject) {
   const me = pv;
-  if (!(await ask({ title: "계획표를 지울까요?", desc: `${me.subject} 계획과 체크 표시가 모두 지워져요. 퀴즈·복습 기록은 그대로예요.`, ok: "지우기", danger: true }))) return;
-  try { await api("/api/plan/delete", { method: "POST", body: JSON.stringify({ subject: me.subject }) }); } catch (e) { return toast(e.message); }
+  if (!(await ask({ title: "계획표를 지울까요?", desc: `${subject} 계획과 체크 표시가 모두 지워져요. 퀴즈·복습 기록은 그대로예요.`, ok: "지우기", danger: true }))) return;
+  try { await api("/api/plan/delete", { method: "POST", body: JSON.stringify({ subject }) }); } catch (e) { return toast(e.message); }
+  loadTodayPlans();
   if (pv !== me) return;
-  pv.data.plan = null; startPlanSetup(); loadTodayPlans();
-}
-function renderPlan() {
-  if (!pv?.data) return;
-  if (pv.setup || !pv.data.plan) return renderPlanSetup();
-  const p = pv.data.plan, todayIso = isoDay(new Date());
-  $("#pvTools").innerHTML = `<button class="btn ghost" id="pvRe" title="날짜·하루 시간·범위를 바꿔서 다시 짜요">${icon("edit", 16)}<span class="lbl">다시 짜기</span></button><button class="btn ghost" id="pvDel" title="계획 지우기">${icon("trash", 16)}</button>`;
-  $("#pvRe").onclick = startPlanSetup; $("#pvDel").onclick = deletePlan;
-  const pct = p.progress.total ? Math.round(p.progress.done / p.progress.total * 100) : 0;
-  const ex = fromIso(p.exam);
-  const card = cardsTask(p.subject);
-  const todayTasks = [...p.today, ...(card ? [card] : [])];
-  const days = p.days.map(d => {
-    const isToday = d.date === todayIso, past = d.date < todayIso;
-    const tasks = isToday && card ? [...d.tasks, card] : d.tasks;
-    const left = d.tasks.filter(t => !t.done).length;
-    return `<div class="pv-day${isToday ? " today" : ""}${past ? " past" : ""}">
-      <div class="st-h">${isToday ? "오늘 · " : ""}${dayLabel(d.date)}${d.review ? '<span class="pv-tag rv">시험 직전 정리</span>' : ""}<span style="margin-left:auto;font-weight:500">${left ? `약 ${mins(d.tasks.filter(t => !t.done).reduce((a, t) => a + t.min, 0))} 남음` : "다 했어요"}</span></div>
-      <div class="pv-list">${tasks.map(t => taskRow(t)).join("")}</div></div>`;
-  }).join("");
-  $("#pvStage").innerHTML = `<div class="st-wrap">
-    <div class="pv-head">
-      <div class="pv-dday">${p.dday > 0 ? `D-${p.dday}` : p.dday === 0 ? "D-day" : "시험 끝"}<small>${ex.getMonth() + 1}월 ${ex.getDate()}일 (${WEEK[pyDay(ex)]}) 시험</small></div>
-      <div class="pv-prog">${meta([`${p.progress.done}/${p.progress.total}칸 (${pct}%)`, p.need ? `시험까지 하루 약 ${mins(p.need)}` : "", p.off.length ? `쉬는 날 ${SUN_FIRST.filter(i => p.off.includes(i)).map(i => WEEK[i]).join("·")}` : "", `강의자료 ${p.files.length}개`, p.tasks.some(t => t.kind === "future" && !t.done) ? `안 올라온 강의 ${new Set(p.tasks.filter(t => t.kind === "future" && !t.done).map(t => t.num)).size}개` : ""])}
-        <div class="prog"><div style="width:${pct}%"></div></div></div>
-    </div>
-    ${p.notice ? `<div class="pv-note info">${esc(p.notice)}. 전체 일정에서 바뀐 날짜를 확인하세요.</div>` : ""}
-    ${p.warn ? `<div class="pv-note warn">${esc(p.warn)}<button class="btn" id="pvShrink">범위 다시 정하기</button></div>` : ""}
-    ${p.days.some(d => d.date === todayIso) || card ? "" : `<div class="pv-day today"><div class="st-h">오늘 · ${dayLabel(todayIso)}</div><div class="blank">오늘은 계획된 할 일이 없어요.</div></div>`}
-    ${!p.days.some(d => d.date === todayIso) && card ? `<div class="pv-day today"><div class="st-h">오늘 · ${dayLabel(todayIso)}</div><div class="pv-list">${taskRow(card)}</div></div>` : ""}
-    ${days}
-    <p class="desc" style="color:var(--muted);font-size:12.5px;margin-top:22px">강의 퀴즈·시험 스타일 퀴즈·기출 유형 분석·시험대비 요약·약점 분석은 앱에서 하면 자동으로 체크돼요. 읽기 칸은 직접 체크하세요. 못 한 칸은 다음 날 남은 날짜에 다시 나눠요.</p>
-  </div>`;
-  const sh = $("#pvShrink"); if (sh) sh.onclick = startPlanSetup;
-  bindTasks($("#pvStage"), [...p.tasks, ...todayTasks.filter(t => t.kind === "cards")], p.subject);
-  const t = $("#pvStage .pv-day.today");
-  // 지난 날이 있으면 오늘 칸으로 한 번 내려간다 (scrollIntoView는 바깥 화면까지 움직여서 직접 계산)
-  if (t && !renderPlan.scrolled && $("#pvStage .pv-day.past")) {
-    const stage = $("#pvStage"); stage.scrollTop += t.getBoundingClientRect().top - stage.getBoundingClientRect().top - 8;
-  }
-  renderPlan.scrolled = true;
+  if (pv.cal.only === subject) pv.cal.only = null;
+  if (pv.mode === "cal") loadCalendar();
+  toast(`${subject} 계획을 지웠어요`);
 }
 const subjColor = name => { const i = state.subjects.findIndex(s => s.name === name); return `var(--s${(i < 0 ? 0 : i) % 8})`; };
 // 달력 칸에 들어갈 짧은 이름: 파일 이름에서 강의 번호만 (Lecture11, 11주차, Week 3 튜토 …), 없으면 파일 이름
@@ -281,7 +243,6 @@ const taskShort = t => t.kind === "read" ? `${shortFile(t.file)} ${t.range}` : t
   : t.kind === "future" ? `${t.label} (예정)` : t.label.replace(/ 만들어서 보기| 받고 부족한 개념 다시 보기| 만들어서 훑기| \(전체 범위 15문제\)/, "");
 async function loadCalendar() {
   const me = pv;
-  $("#pvTools").innerHTML = "";
   if (!pv.cal.plans) $("#pvStage").innerHTML = '<div class="st-wrap"><div class="typing">불러오는 중</div></div>';
   let plans;
   try { plans = (await (await api("/api/plans/all")).json()).plans; }
@@ -291,6 +252,10 @@ async function loadCalendar() {
   if (pv.cal.only && !plans.some(p => p.subject === pv.cal.only)) pv.cal.only = null;
   renderCalendar();
 }
+// 과목 하나만 걸러 볼 때 그 칩 옆에 뜨는 다시 짜기·지우기
+const planActs = subject => `<span class="cal-acts">
+  <button class="btn ghost" data-re="${esc(subject)}" title="날짜·쉬는 요일·범위를 바꿔서 다시 짜요">${icon("edit", 16)}<span class="lbl">다시 짜기</span></button>
+  <button class="icon-btn del" data-del="${esc(subject)}" title="${esc(subject)} 계획 지우기" aria-label="계획 지우기">${icon("trash", 16)}</button></span>`;
 function renderCalendar() {
   const c = pv.cal, todayIso = isoDay(new Date());
   const plans = c.plans.filter(p => !c.only || p.subject === c.only);
@@ -298,7 +263,9 @@ function renderCalendar() {
   const without = subs.filter(s => !c.plans.some(p => p.subject === s.name));
   const legend = `<div class="cal-legend" role="group" aria-label="과목">
     ${c.plans.map(p => `<button class="cal-chip${c.only === p.subject ? " on" : c.only ? " off" : ""}" data-only="${esc(p.subject)}" style="--c:${subjColor(p.subject)}" title="눌러서 이 과목만 보기 (다시 누르면 전체)">
-      <i></i><b>${esc(p.subject)}</b>${p.dday ? `D-${p.dday}` : "D-day"} · ${Math.round(p.progress.done / Math.max(p.progress.total, 1) * 100)}%${p.need ? ` · 하루 ${mins(p.need)}` : ""}</button>`).join("")}
+      <i></i><b>${esc(p.subject)}</b>
+      ${p.dday ? `D-${p.dday}` : "D-day"} · ${Math.round(p.progress.done / Math.max(p.progress.total, 1) * 100)}%${p.need ? ` · 하루 ${mins(p.need)}` : ""}</button>
+      ${c.only === p.subject ? planActs(p.subject) : ""}`).join("")}
     ${without.map(s => `<button class="cal-chip add" data-make="${esc(s.name)}" title="이 과목 계획 만들기">${icon("plus", 14)}${esc(s.name)}</button>`).join("")}
   </div>`;
   if (!c.plans.length) {
@@ -358,7 +325,8 @@ function renderCalendar() {
     return `<div class="cal-sub${folded ? " folded" : ""}" style="--c:${subjColor(p.subject)}">
       ${ts.length ? `<div class="hd" data-fold="${esc(p.subject)}" role="button" tabindex="0" aria-expanded="${!folded}" title="눌러서 접기·펴기">
         <span class="fold">${icon("down", 15)}</span>` : '<div class="hd">'}<i></i>${esc(p.subject)}${tag}
-        <span class="meta">${p.dday ? `D-${p.dday}` : "D-day"}${left}</span><button class="btn ghost" data-subj="${esc(p.subject)}">과목 계획 보기</button></div>
+        <span class="meta">${p.dday ? `D-${p.dday}` : "D-day"}${left}</span>
+        <button class="btn ghost" data-only="${esc(p.subject)}">${c.only ? "전체 과목 보기" : "이 과목만 보기"}</button></div>
       ${ts.length ? `<div class="pv-list">${ts.map(t => taskRow(t, { subject: p.subject })).join("")}</div>` : ""}
     </div>`;
   }).join("");
@@ -396,21 +364,22 @@ function bindCalendar() {
     pv.cal.sel = b.dataset.d; const top = st.scrollTop; renderCalendar(); st.scrollTop = top;
   });
   st.querySelectorAll("[data-only]").forEach(b => b.onclick = () => { pv.cal.only = pv.cal.only === b.dataset.only ? null : b.dataset.only; renderCalendar(); });
-  st.querySelectorAll("[data-make]").forEach(b => b.onclick = () => planSubject(b.dataset.make));
-  st.querySelectorAll(".cal-sub [data-subj], .pv-note [data-subj]").forEach(b => b.onclick = () => planSubject(b.dataset.subj));
+  st.querySelectorAll("[data-make]").forEach(b => b.onclick = () => openPlanSetup(b.dataset.make));
+  st.querySelectorAll("[data-re]").forEach(b => b.onclick = () => openPlanSetup(b.dataset.re));
+  st.querySelectorAll("[data-del]").forEach(b => b.onclick = () => deletePlan(b.dataset.del));
+  st.querySelectorAll(".pv-note [data-subj]").forEach(b => b.onclick = () => openPlanSetup(b.dataset.subj));
 }
 
 document.addEventListener("keydown", e => {
   if (!pv || e.isComposing || document.querySelector("dialog[open]") || e.key !== "Escape") return;
   if (["INPUT", "SELECT"].includes(document.activeElement?.tagName)) { e.preventDefault(); return document.activeElement.blur(); }
   e.preventDefault();
-  if (pv.mode === "subj" && pv.setup && pv.data?.plan) { pv.setup = false; return renderPlan(); }
-  if (pv.mode === "subj") return setPlanMode("cal");
+  if (pv.mode === "setup") return showCalendar();
   closePlan();
 });
 
 // 사이드바 맨 위 '학습 튜터' 로고: 어디서든 모든 과목 달력으로 (계획표를 보고 있으면 달력 탭으로)
-$("#brandHome").onclick = () => { if (!pv) return openPlan(); if (pv.mode !== "cal") setPlanMode("cal"); };
+$("#brandHome").onclick = () => { if (!pv) return openPlan(); if (pv.mode !== "cal") showCalendar(); };
 
 // 처음 화면 '오늘 할 일' + 사이드바 계획표 옆 숫자 (오늘 안 한 칸)
 async function loadTodayPlans() {
@@ -438,7 +407,7 @@ async function loadTodayPlans() {
         : `<div class="blank">${p.today.length ? "오늘 할 일을 다 했어요" : "오늘은 계획된 할 일이 없어요"}</div>`}
     </div>`;
   }).join("");
-  box.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { openPlan(); if (pv) pv.cal.only = b.dataset.open; });
+  box.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openPlan({ subject: b.dataset.open }));
   bindTasks(box, all, null);
 }
 loadTodayPlans();

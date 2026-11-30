@@ -92,9 +92,6 @@ function followSubject() {
   if (hv) { hv.subj = current; renderChats(); }
   if (rl && !rv) { rl.subj = current; showReviewList(); }  // 오늘 복습할 카드 수도 이 과목으로 다시 센다
   if (ql) { ql.subj = current; renderQuizList(); }
-  if (pv?.mode === "subj" && pv.subject !== current && state.subjects.some(s => s.name === current && s.files.length)) {
-    pv.subject = current; $("#pvSubj").value = current; pv.setup = false; loadPlan();
-  }
 }
 let dragSubj = null;
 // 과목 moving을 target 앞(before) 또는 뒤로 옮기고, 순서를 서버에 저장

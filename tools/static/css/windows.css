@@ -60,7 +60,6 @@ main.histing #chat, main.histing .composer { display: none; }
 main.planning #chat, main.planning .composer { display: none; }
 :root { --s0: #9B8CFF; --s1: #2DD4BF; --s2: #FBBF24; --s3: #FB7185; --s4: #60A5FA; --s5: #4ADE80; --s6: #F472B6; --s7: #A3E635; }
 :root[data-theme="day"] { --s0: #6B5BEF; --s1: #0D9488; --s2: #C2780A; --s3: #E11D48; --s4: #2563EB; --s5: #16A34A; --s6: #DB2777; --s7: #65A30D; }
-#planv.cal-mode #pvSubj { display: none; }
 #planv .mode-top { max-width: 1100px; }
 #planv.cal-mode .st-wrap { max-width: 1060px; }
 .cal-legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 14px; }
@@ -71,6 +70,9 @@ main.planning #chat, main.planning .composer { display: none; }
 .cal-chip.off { opacity: .45; }
 .cal-chip.add { border-style: dashed; color: var(--muted); }
 .cal-chip.add:hover { color: var(--pen); border-color: var(--pen); }
+.cal-acts { display: inline-flex; align-items: center; gap: 2px; margin: 0 6px 0 -2px; }
+.cal-acts .btn { height: 32px; }
+.cal-acts .icon-btn.del:hover { color: var(--red); background: var(--red-soft); }
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--rule); border-left: 1px solid var(--rule); border-radius: 10px; overflow: hidden; }
 .cal-wd { font-size: 12px; font-weight: 650; color: var(--muted); padding: 7px 8px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: var(--sunk); }
 .cal-wd.sun { color: var(--red); }
@@ -108,7 +110,6 @@ main.planning #chat, main.planning .composer { display: none; }
 .cal-sub.folded .hd .fold { transform: rotate(-90deg); }
 .cal-sub.folded .pv-list { display: none; }
 @media (max-width: 760px) {
-  #planv .st-top-title { display: none; }
   .cal-cell { min-height: 62px; padding: 4px 3px; gap: 2px; }
   .cal-cell .dn .tm { display: none; }
   .cal-line { padding: 0; background: transparent; justify-content: center; }
@@ -118,19 +119,10 @@ main.planning #chat, main.planning .composer { display: none; }
 }
 #planv { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 #planv[hidden] { display: none; }
-.pv-head { display: flex; align-items: flex-end; gap: 18px; padding: 6px 2px 16px; border-bottom: 1px solid var(--rule); margin-bottom: 18px; flex-wrap: wrap; }
-.pv-dday { font: 700 40px/1 var(--serif); letter-spacing: -.02em; }
-.pv-dday small { font: 600 14px/1 var(--sans); color: var(--muted); margin-left: 8px; letter-spacing: 0; }
-.pv-prog { flex: 1; min-width: 180px; }
-.pv-prog .prog { height: 6px; margin-top: 8px; }
-.pv-prog .meta { display: block; }
 .pv-note { padding: 10px 14px; border-radius: 10px; font-size: 13.5px; margin-bottom: 12px; line-height: 1.55; }
 .pv-note.info { background: var(--hl-soft); color: var(--ink); }
 .pv-note.warn { background: var(--amber-soft); color: var(--ink); }
 .pv-note .btn { height: 28px; font-size: 12.5px; margin-left: 8px; }
-.pv-day > .st-h { display: flex; align-items: baseline; gap: 8px; margin: 22px 0 6px; }
-.pv-day.today > .st-h { color: var(--pen); }
-.pv-day.past { opacity: .6; }
 .pv-tag { font-size: 11.5px; font-weight: 650; padding: 2px 8px; border-radius: 99px; background: var(--pen-soft); color: var(--pen); }
 .pv-tag.rv { background: var(--amber-soft); color: var(--amber); }
 .pv-list { border-top: 1px solid var(--rule); }
@@ -172,8 +164,7 @@ main.planning #chat, main.planning .composer { display: none; }
 #todayPlans:not(:empty) { margin-bottom: 36px; }
 .plan-hint:not(:empty) { margin-top: 22px; font-size: 13.5px; color: var(--muted); }
 .plan-hint a { color: var(--pen); cursor: pointer; }
-#pvSubj { min-width: 0; flex: 0 1 auto; }
-@media (max-width: 760px) { .pv-form { grid-template-columns: 1fr; } .pv-task .min { display: none; } #planv .st-top-title, #pvTools .lbl { display: none; } }
+@media (max-width: 760px) { .pv-form { grid-template-columns: 1fr; } .pv-task .min { display: none; } .cal-acts .lbl { display: none; } }
 #hvSearch { height: 36px; width: min(280px, 45%); padding: 0 12px; border-radius: 8px; border: 1px solid var(--rule-strong); background: var(--sunk); color: var(--ink); font: inherit; font-size: 14px; }
 #hvSearch:focus { outline: 0; border-color: var(--pen); box-shadow: 0 0 0 3px var(--pen-soft); }
 .chat-group { margin-bottom: 26px; }
