@@ -29,25 +29,32 @@ MIN_SCORE = 3.0        # 키워드 찾기: 이보다 낮으면 붙이지 않는�
 COVER = re.compile(r"표지|목차|강의\s*소개|^\s*(?:cover|outline|contents|table of contents)\s*(?:🖼|⭐)?\s*$", re.I)  # 영어는 그 말만 있는 제목
 # 넓은 요청 (「베이즈 정리」·「전체 확률의 법칙」은 개념이라 걸리지 않게 「정리해」·「전체 흐름」처럼 요청 모양만)
 BROAD = re.compile(r"정리\s*(?:해|좀|부탁|하자)|요약|전체\s*(?:흐름|내용|정리|범위)|흐름|목차|범위|훑어|퀴즈|문제\s*(?:내|만들)|복습")
-ANSWER_FILE = re.compile(r"solution|정답|해설|답안", re.I)  # 푸는 중엔 근거로 쓰지 않는다 (정답이 보이니까)
+ANSWER_FILE = re.compile(r"solution|정답|해설|해답|답안", re.I)  # 푸는 중엔 근거로 쓰지 않는다 (정답이 보이니까)
 
 CITE = re.compile(r"^(.+?)\.(?:pdf|pptx|docx|md)\b\s*[,，]?\s*(?:(?:p|pp|slide|part)\.?\s*(\d+)|(\d+)\s*쪽)?", re.I)
 PAGE_HEAD = re.compile(r"^## \[(p\.|slide |part )(\d+)\]", re.M)
 CHUNK_HEAD = re.compile(r"^###\s*(?:p|pp|slide|part)\.?\s*(\d+)(?:\s*[–\-~]\s*(\d+))?\s*(.*)$", re.M)
 JOSA = re.compile(r"(?<=[가-힣])(?:으로|에서|이란|이랑|하는|하면|해서|해줘|한다|했어|이야|이에요|인가|이다|로|의|은|는|이|가|을|를|에|와|과|란|도|만)$")
 JOSA_END = re.compile(r"(?:하에|하는|에서|으로|의|를|을|는|은)$")  # 동의어 쌍의 한글 쪽이 문장 조각이면 버린다 (「가정하에 (a)」)
-WORD = re.compile(r"[A-Za-z]-?[가-힣]{2,}|[A-Za-z][A-Za-z0-9\-]{1,}|[가-힣]{2,}")  # 「z-변환」·「JK」·「카르노맵」
+# 「D 플립플롭」(영문 한 글자 + 띄운 한글)·「z-변환」·「JK」·「카르노맵」
+WORD = re.compile(r"(?<![A-Za-z])[A-Za-z]\s+[가-힣]{2,}|[A-Za-z]-?[가-힣]{2,}|[A-Za-z][A-Za-z0-9\-]{1,}|[가-힣]{2,}")
+LETTER_KO = re.compile(r"([a-z])([가-힣]{2,})")  # 묶은 「d플립플롭」 → 글자 d + 한글 플립플롭
 SYN_STOP = {"rad", "hz", "khz", "mhz", "db", "sec", "ms", "bit", "bits", "sample", "samples", "radsample", "단위", "예"}  # 괄호 속 단위
 STOP = set("""설명 설명해줘 알려줘 알려주세요 어케 어떻게 이건 이거 이게 그럼 그러면 뭐야 뭔가 무엇 왜 그런지 예시 들어줘
 쉽게 시험엔 시험에 나와 나오는 구해 구하는 부분 이부분 맞아 맞는 틀려 정확하게 그리고 그래서 하는 있는 없는 정의 의미
 the and for with this that what how why is of to in on an or it be do as at by we vs""".split())
+GENERIC = set("법칙 정리 공식 성질 원리 개념 조건 과정 방법 차이 관계 예제 문제 계산 종류 특징 장점 단점 이유".split())
 DEFINE = re.compile(r"뭐야|뭔가요|뭐예요|무엇|란\b|이란|정의|뜻|의미|what\s+is", re.I)  # 정의를 묻는 질문
 # 동의어 쌍: 「카르노 맵(K-map)」·「aliasing(에일리어싱)」·「Flip-Flop (FF)」
 SYN_KO_EN = re.compile(r"([가-힣]{2,10}(?:\s[가-힣]{1,8})?)\s*\(([A-Za-z][A-Za-z\-]*(?:\s[A-Za-z\-]+){0,3})\)")
 SYN_EN_KO = re.compile(r"([A-Za-z][A-Za-z\-]*(?:\s[A-Za-z\-]+){0,3})\s*\(([가-힣]{2,10}(?:\s[가-힣]{1,8})?)\)")
 SYN_ABBR = re.compile(r"([A-Za-z][A-Za-z\-]*(?:\s[A-Za-z\-]+){1,3})\s*\(([A-Z]{2,5})\)")
-# 자료에 「한글(영어)」로 안 적혀 있기 쉬운 흔한 외래어 (영어 자료는 영어로만 적혀 있어서). 비교는 공백·하이픈 뺀 소문자
+# 자료에 「한글(영어)」로 안 적혀 있기 쉬운 흔한 외래어·교과서 줄임말 (영어 자료는 영어로만 적혀 있어서). 비교는 공백·하이픈 뺀 소문자
 LOANWORDS = {
+    "전체확률": {"전확률", "totalprobability"}, "전체기댓값": {"totalexpectation"}, "최대우도": {"mle", "maximumlikelihood"},
+    "중심극한정리": {"clt", "centrallimittheorem"}, "큰수의법칙": {"대수의법칙", "lln", "lawoflargenumbers"},
+    "그레이": {"gray"}, "드모르간": {"demorgan"}, "전가산기": {"fulladder"}, "반가산기": {"halfadder"},
+    "가산기": {"adder"}, "패리티": {"parity"}, "비교기": {"comparator"}, "시프트레지스터": {"shiftregister"},
     "플립플롭": {"flipflop", "ff"}, "래치": {"latch"}, "레지스터": {"register"}, "카운터": {"counter"},
     "디코더": {"decoder"}, "인코더": {"encoder"}, "멀티플렉서": {"multiplexer", "mux"}, "디멀티플렉서": {"demultiplexer", "demux"},
     "카르노맵": {"kmap", "karnaugh"}, "클럭": {"clock"}, "게이트": {"gate"}, "필터": {"filter"}, "샘플링": {"sampling"},
@@ -55,6 +62,7 @@ LOANWORDS = {
     "해밍": {"hamming"}, "해닝": {"hanning", "hann"}, "블랙맨": {"blackman"}, "버터워스": {"butterworth"},
     "체비셰프": {"chebyshev"}, "어텐션": {"attention"}, "트랜스포머": {"transformer"}, "토큰": {"token"}, "베이즈": {"bayes"}, "가우시안": {"gaussian"},
 }
+_chunk_cache: dict = {}  # (요약본, 요약본 시각, 원문 시각) → 덩어리들
 _syn_cache: dict = {}  # 과목 동의어표 (자료 파일 수·수정 시각이 같으면 다시 안 뽑는다)
 
 
@@ -92,10 +100,19 @@ def _pages(md: Path) -> tuple[str, dict[int, str]]:
 
 
 def _chunks(md: Path) -> list[dict]:
-    """요약본의 `### p.A–B 제목` 덩어리들. 요약본이 없거나 원문보다 오래됐으면 빈 목록"""
+    """요약본의 `### p.A–B 제목` 덩어리들. 요약본이 없거나 원문과 쪽이 안 맞으면 빈 목록.
+    원문보다 오래된 요약본도 쪽 번호가 모두 원문에 있으면 쓴다: 다시 추출하거나 OneDrive가 옮기면 수정 시각만 바뀌고
+    쪽 번호(PDF 쪽)는 그대로다. 요약본은 위치 찾기·흐름에만 쓰고 근거 글은 언제나 지금 원문에서 꺼낸다"""
     dg = DIGESTS / md.relative_to(TEXTS)
-    if not dg.exists() or dg.stat().st_mtime < md.stat().st_mtime:
+    if not dg.exists():
         return []
+    key = (dg, dg.stat().st_mtime, md.stat().st_mtime)  # 질문마다 요약본·원문을 다시 읽지 않게
+    if key not in _chunk_cache:
+        _chunk_cache[key] = _read_chunks(md, dg)
+    return _chunk_cache[key]
+
+
+def _read_chunks(md: Path, dg: Path) -> list[dict]:
     text = dg.read_text(encoding="utf-8", errors="replace")
     heads = list(CHUNK_HEAD.finditer(text))
     out = []
@@ -103,6 +120,10 @@ def _chunks(md: Path) -> list[dict]:
         end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
         a = int(h.group(1))
         out.append({"a": a, "b": int(h.group(2) or a), "title": h.group(3).strip(), "body": text[h.end():end].strip()})
+    if out and dg.stat().st_mtime < md.stat().st_mtime:
+        pages = _pages(md)[1]
+        if any(c["a"] not in pages or c["b"] not in pages for c in out):
+            return []  # 원문 쪽이 바뀜 → 이 요약본은 못 믿는다
     return out
 
 
@@ -133,9 +154,9 @@ def _raw(s: str) -> str:
 def _synonyms(files: list[Path]) -> dict[str, set[str]]:
     """과목 자료에서 「한글(영어)」·「영어(한글)」·「영어 이름(약어)」 쌍을 뽑은 동의어표 (자료가 바뀌면 다시)"""
     srcs = list(files)
-    for md in files:  # 요약본은 원문보다 새것만 (_chunks와 같은 기준)
+    for md in files:  # 요약본은 _chunks가 쓰는 것만 (쪽이 원문과 맞는 것)
         dg = DIGESTS / md.relative_to(TEXTS)
-        if dg.exists() and dg.stat().st_mtime >= md.stat().st_mtime:
+        if dg.exists() and (dg.stat().st_mtime >= md.stat().st_mtime or _chunks(md)):
             srcs.append(dg)
     key = tuple(sorted(map(str, files)))  # 과목마다 따로 (과목을 번갈아 물어도 다시 안 뽑게)
     stamp = max((s.stat().st_mtime for s in srcs), default=0), len(srcs)
@@ -159,28 +180,64 @@ def _synonyms(files: list[Path]) -> dict[str, set[str]]:
     return table
 
 
-def _terms(text: str, syn: dict[str, set[str]] | None = None) -> list[dict[str, float]]:
-    """질문 → 개념 묶음들. 묶음 하나 = 한 단어의 {표기: 무게}: 단어(1) + 자료에서 뽑은 동의어(0.8)
-    + 한글 3자↑ 단어의 2글자 조각(0.5, 띄어쓰기가 빠진 PDF용). 덩어리마다 묶음에서 가장 잘 맞는 표기 하나만 센다"""
-    words = {_flat(JOSA.sub("", w)) for w in WORD.findall(text or "")}
-    groups = []
-    for w in sorted(w for w in words if len(w) >= 2 and w not in STOP):
-        g = {w: 1.0}
-        for s in (syn or {}).get(w, ()):
-            g.setdefault(s, 0.8)
-        if re.fullmatch(r"[가-힣]{3,}", w):
-            for i in range(len(w) - 1):
-                if w[i:i + 2] not in STOP:
-                    g.setdefault(w[i:i + 2], 0.5)
-        groups.append(g)
-    return groups
+def _words(text: str, syn: dict[str, set[str]] | None = None) -> list[str]:
+    """질문의 말들 (나온 순서, 조사 떼고, 공백·하이픈 빼고, 겹침·STOP 빼고).
+    떼기 전 말이 동의어표에 있으면 그대로 (「그레이」의 「이」는 조사가 아니다)"""
+    out = []
+    for raw in WORD.findall(text or ""):
+        w = _flat(raw) if _flat(raw) in (syn or {}) else _flat(JOSA.sub("", raw))
+        if len(w) >= 2 and w not in STOP and w not in out:
+            out.append(w)
+    return out
+
+
+def _group(w: str, syn: dict[str, set[str]], grams: bool = True, weight: float = 1.0) -> dict[str, float]:
+    """한 말의 묶음 {표기: 무게}: 말(1) + 자료에서 뽑은 동의어(0.8) + 한글 3자↑의 2글자 조각(0.5, 띄어쓰기 빠진 PDF용)
+    「d플립플롭」처럼 글자+한글이면 글자에 한글의 동의어를 붙인 표기(dff·dflipflop)도 말과 같은 무게로.
+    weight: 묶음 전체에 곱함 (구절에 든 낱말은 0.5)"""
+    g = _group_forms(w, syn, grams)
+    return {t: v * weight for t, v in g.items()}
+
+
+def _group_forms(w: str, syn: dict[str, set[str]], grams: bool) -> dict[str, float]:
+    g = {w: 1.0}
+    m = LETTER_KO.fullmatch(w)
+    for s in syn.get(m.group(2), ()) if m else ():
+        g.setdefault(m.group(1) + s, 1.0)
+    for s in syn.get(w, ()):
+        g.setdefault(s, 0.8)
+    if grams and re.fullmatch(r"[가-힣]{3,}", w):
+        for i in range(len(w) - 1):
+            if w[i:i + 2] not in STOP:
+                g.setdefault(w[i:i + 2], 0.5)
+    return g
+
+
+def _terms(question: str, units: list[dict], syn: dict[str, set[str]] | None = None) -> list[dict[str, float]]:
+    """질문 → 개념 묶음들 (덩어리마다 묶음에서 가장 잘 맞는 표기 하나만 센다).
+    - 이웃한 두 말을 붙인 구절: 동의어표에 있거나 자료에 그대로 나오는 것만 (「전체 확률의 법칙」 → 전체확률 = 전확률,
+      「선형 위상」 → 선형위상). 구절에 든 낱말은 배경이라 0.5배 (낱말이 따로 점수를 다 가져가면 「전체기댓값 법칙」이 이긴다)
+    - 「D 플립플롭」은 글자+한글 묶음과 한글(플립플롭) 묶음 둘 다"""
+    syn = syn or {}
+    words = _words(question, syn)
+    words += [m.group(2) for w in words if (m := LETTER_KO.fullmatch(w)) and m.group(2) not in words]
+    phrases, inside = [], set()
+    for a, b in zip(words, words[1:], strict=False):  # 이웃한 두 말 (길이가 하나 짧은 게 맞다)
+        pair = a + b  # 본문 한 곳에 우연히 붙어 나온 말(「2의 보수 뺄셈으로」)은 구절로 안 본다
+        if pair in syn or any(pair in u["ft"] for u in units) or sum(pair in u["fb"] for u in units) >= 2:
+            phrases.append(_group(pair, syn, grams=False))
+            inside |= {a, b}
+    # 「~의 법칙」「~ 정리」처럼 개념 이름 뒤에 붙는 일반 명사도 배경 (다른 말이 있을 때)
+    generic = {w for w in words if w in GENERIC} if len(words) > 1 else set()
+    return phrases + [_group(w, syn, weight=0.5 if w in inside | generic else 1.0) for w in words]
 
 
 def _matcher(t: str):
-    """말 t가 (공백 지운 글, 하이픈 지운 글)에 있는지. 2~3글자 영어(JK·FF·ROC)는 단어 경계로 (offset 속 ff X)"""
+    """말 t가 (공백 지운 글, 하이픈 지운 글)에 있는지. 2~3글자 영어(JK·FF·ROC)는 단어 경계로 (offset 속 ff X)
+    — 공백 지운 글에서도 본다 (「클럭 D FF」 → 「클럭dff」 속 dff는 앞뒤가 한글이라 경계)"""
     if re.fullmatch(r"[a-z0-9]{2,3}", t):
         pat = re.compile(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])")
-        return lambda flat, raw: bool(pat.search(raw))
+        return lambda flat, raw: bool(pat.search(raw) or pat.search(flat))
     return lambda flat, raw: t in flat
 
 
@@ -252,6 +309,8 @@ def _define_head(before: str, units: list[dict], groups: list[dict[str, float]])
         return ""
     if len(words) >= 2:
         pair = words[-2] + words[-1]
+        if any(next(iter(g)) == pair for g in groups):  # 이미 구절 묶음으로 들어감 (_terms)
+            return pair
         if any(pair in u["ft"] or pair in u["fb"] for u in units):
             groups.insert(0, {pair: 1.0})
             return pair
@@ -263,7 +322,8 @@ def search(question: str, files: list[Path], syn_from: list[Path] | None = None)
     syn_from: 동의어를 뽑을 자료 (보통 과목 전체 — 찾는 범위를 좁혀도 동의어는 넓게)"""
     units = _units(files)
     define = DEFINE.search(question)
-    groups = _terms(question, _synonyms(syn_from or files))
+    syn = _synonyms(syn_from or files)
+    groups = _terms(question, units, syn)
     head = _define_head(question[:define.start()], units, groups) if define else ""
     weighed = _weigh(groups, units, head)
     cover_k = 2.0 if define else 1.0
