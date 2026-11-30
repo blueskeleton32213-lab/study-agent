@@ -103,7 +103,7 @@ const subjColor = name => { const s = state.subjects.find(x => x.name === name);
 const subjAttr = name => name ? `data-sc="${esc(name)}" style="--c:${subjColor(name)}"` : "";
 const subjDot = name => name ? `<i class="sdot" ${subjAttr(name)}></i>` : "";
 const subjTag = name => `<span class="tag subj-tag" ${subjAttr(name)}><i class="sdot"></i>${esc(name)}</span>`;
-// 고정 요소(위쪽 과목 이름·스튜디오 과목·질문 창)의 색 점: 과목이 없으면 숨김
+// 질문 창 머리줄의 색 점: 과목이 없으면 숨김
 function setDot(el, name) {
   el.hidden = !name;
   if (!name) return;

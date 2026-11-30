@@ -250,7 +250,7 @@ function renderSide() {
   }
   const sel = $("#subjSelect"); sel.innerHTML = "";
   for (const s of state.subjects) { const o = document.createElement("option"); o.value = s.name; o.textContent = s.name; o.selected = s.name === current; sel.append(o); }
-  $("#curName").textContent = current ?? "과목 없음"; setDot($("#curDot"), current);
+  $("#curName").textContent = current ?? "과목 없음";
   $("#aiName").textContent = state.ai || "";
   setSyncBtn(state.onedrive);
   $("#curMeta").textContent = cur ? (cur.weak.length ? `약한 주제: ${cur.weak.map(w => w[0]).join(", ")}` : `자료 ${cur.files.length}개`) : "왼쪽 + 버튼으로 과목을 만들어 주세요";
