@@ -27,16 +27,35 @@ FLOW_MAX = 700         # 요약본 흐름 글자 수 상한
 MAX_REFS = 2           # 출처가 여러 개여도 쪽은 2곳까지
 MIN_SCORE = 3.0        # 키워드 찾기: 이보다 낮으면 붙이지 않는다 (AI가 직접 찾게)
 COVER = re.compile(r"표지|목차|강의\s*소개|^\s*(?:cover|outline|contents|table of contents)\s*(?:🖼|⭐)?\s*$", re.I)  # 영어는 그 말만 있는 제목
-BROAD = re.compile(r"정리|요약|전체|흐름|목차|범위|훑어|퀴즈|문제\s*(?:내|만들)|복습|비교해\s*줘.*(?:강|주차)")
+# 넓은 요청 (「베이즈 정리」·「전체 확률의 법칙」은 개념이라 걸리지 않게 「정리해」·「전체 흐름」처럼 요청 모양만)
+BROAD = re.compile(r"정리\s*(?:해|좀|부탁|하자)|요약|전체\s*(?:흐름|내용|정리|범위)|흐름|목차|범위|훑어|퀴즈|문제\s*(?:내|만들)|복습")
 ANSWER_FILE = re.compile(r"solution|정답|해설|답안", re.I)  # 푸는 중엔 근거로 쓰지 않는다 (정답이 보이니까)
 
 CITE = re.compile(r"^(.+?)\.(?:pdf|pptx|docx|md)\b\s*[,，]?\s*(?:(?:p|pp|slide|part)\.?\s*(\d+)|(\d+)\s*쪽)?", re.I)
 PAGE_HEAD = re.compile(r"^## \[(p\.|slide |part )(\d+)\]", re.M)
 CHUNK_HEAD = re.compile(r"^###\s*(?:p|pp|slide|part)\.?\s*(\d+)(?:\s*[–\-~]\s*(\d+))?\s*(.*)$", re.M)
 JOSA = re.compile(r"(?<=[가-힣])(?:으로|에서|이란|이랑|하는|하면|해서|해줘|한다|했어|이야|이에요|인가|이다|로|의|은|는|이|가|을|를|에|와|과|란|도|만)$")
-WORD = re.compile(r"[A-Za-z][A-Za-z0-9\-]{2,}|[가-힣]{2,}")
+JOSA_END = re.compile(r"(?:하에|하는|에서|으로|의|를|을|는|은)$")  # 동의어 쌍의 한글 쪽이 문장 조각이면 버린다 (「가정하에 (a)」)
+WORD = re.compile(r"[A-Za-z]-?[가-힣]{2,}|[A-Za-z][A-Za-z0-9\-]{1,}|[가-힣]{2,}")  # 「z-변환」·「JK」·「카르노맵」
+SYN_STOP = {"rad", "hz", "khz", "mhz", "db", "sec", "ms", "bit", "bits", "sample", "samples", "radsample", "단위", "예"}  # 괄호 속 단위
 STOP = set("""설명 설명해줘 알려줘 알려주세요 어케 어떻게 이건 이거 이게 그럼 그러면 뭐야 뭔가 무엇 왜 그런지 예시 들어줘
-쉽게 시험엔 시험에 나와 나오는 구해 구하는 부분 이부분 맞아 맞는 틀려 정확하게 그리고 그래서 하는 있는 없는 the and for with this that""".split())
+쉽게 시험엔 시험에 나와 나오는 구해 구하는 부분 이부분 맞아 맞는 틀려 정확하게 그리고 그래서 하는 있는 없는 정의 의미
+the and for with this that what how why is of to in on an or it be do as at by we vs""".split())
+DEFINE = re.compile(r"뭐야|뭔가요|뭐예요|무엇|란\b|이란|정의|뜻|의미|what\s+is", re.I)  # 정의를 묻는 질문
+# 동의어 쌍: 「카르노 맵(K-map)」·「aliasing(에일리어싱)」·「Flip-Flop (FF)」
+SYN_KO_EN = re.compile(r"([가-힣]{2,10}(?:\s[가-힣]{1,8})?)\s*\(([A-Za-z][A-Za-z\-]*(?:\s[A-Za-z\-]+){0,3})\)")
+SYN_EN_KO = re.compile(r"([A-Za-z][A-Za-z\-]*(?:\s[A-Za-z\-]+){0,3})\s*\(([가-힣]{2,10}(?:\s[가-힣]{1,8})?)\)")
+SYN_ABBR = re.compile(r"([A-Za-z][A-Za-z\-]*(?:\s[A-Za-z\-]+){1,3})\s*\(([A-Z]{2,5})\)")
+# 자료에 「한글(영어)」로 안 적혀 있기 쉬운 흔한 외래어 (영어 자료는 영어로만 적혀 있어서). 비교는 공백·하이픈 뺀 소문자
+LOANWORDS = {
+    "플립플롭": {"flipflop", "ff"}, "래치": {"latch"}, "레지스터": {"register"}, "카운터": {"counter"},
+    "디코더": {"decoder"}, "인코더": {"encoder"}, "멀티플렉서": {"multiplexer", "mux"}, "디멀티플렉서": {"demultiplexer", "demux"},
+    "카르노맵": {"kmap", "karnaugh"}, "클럭": {"clock"}, "게이트": {"gate"}, "필터": {"filter"}, "샘플링": {"sampling"},
+    "컨볼루션": {"convolution"}, "임펄스": {"impulse"}, "스펙트럼": {"spectrum"}, "임베딩": {"embedding"},
+    "해밍": {"hamming"}, "해닝": {"hanning", "hann"}, "블랙맨": {"blackman"}, "버터워스": {"butterworth"},
+    "체비셰프": {"chebyshev"}, "어텐션": {"attention"}, "트랜스포머": {"transformer"}, "토큰": {"token"}, "베이즈": {"bayes"}, "가우시안": {"gaussian"},
+}
+_syn_cache: dict = {}  # 과목 동의어표 (자료 파일 수·수정 시각이 같으면 다시 안 뽑는다)
 
 
 def _key(s: str) -> str:
@@ -101,46 +120,158 @@ def parse_cites(cites: list[str], files: dict[str, Path]) -> list[tuple[Path, in
     return out
 
 
-def _terms(text: str) -> set[str]:
-    """키워드: 한글 2자↑·영어 3자↑ 단어 + 한글 단어의 2글자 조각 (띄어쓰기가 빠진 PDF도 맞게)"""
-    words = {JOSA.sub("", w.lower()) for w in WORD.findall(text or "")}
-    words = {w for w in words if len(w) >= 2} - STOP
-    grams = {w[i:i + 2] for w in words if re.fullmatch(r"[가-힣]{3,}", w) for i in range(len(w) - 1)}
-    return words | (grams - STOP)
-
-
 def _flat(s: str) -> str:
-    return re.sub(r"\s+", "", s).lower()
+    """덩어리 비교용: 공백·하이픈을 지우고 소문자 (「창함수」 = 「창 함수」, 「K-map」 = 「K map」)"""
+    return re.sub(r"[\s\-]+", "", s).lower()
 
 
-def _idf(terms: set[str], units: list[tuple[str, str, int, int]]) -> dict[str, float]:
-    """드문 말일수록 무겁게: 거의 모든 덩어리에 나오는 말(예: DTFT 과목의 「DTFT」)은 점수를 거의 안 준다.
-    units의 제목·본문은 이미 소문자"""
-    n = len(units) or 1
-    out = {}
-    for t in terms:
-        df = sum(1 for title, body, _, _ in units if t in title or t in body)
-        if df:
-            out[t] = math.log((n + 1) / df) * (0.5 if len(t) == 2 and re.match(r"[가-힣]", t) else 1.0)
+def _raw(s: str) -> str:
+    """짧은 영어 약어 비교용: 소문자, 하이픈만 지움 (「J-K」 = 「jk」, 단어 경계는 남긴다)"""
+    return s.lower().replace("-", "")
+
+
+def _synonyms(files: list[Path]) -> dict[str, set[str]]:
+    """과목 자료에서 「한글(영어)」·「영어(한글)」·「영어 이름(약어)」 쌍을 뽑은 동의어표 (자료가 바뀌면 다시)"""
+    srcs = list(files)
+    for md in files:  # 요약본은 원문보다 새것만 (_chunks와 같은 기준)
+        dg = DIGESTS / md.relative_to(TEXTS)
+        if dg.exists() and dg.stat().st_mtime >= md.stat().st_mtime:
+            srcs.append(dg)
+    key = tuple(sorted(map(str, files)))  # 과목마다 따로 (과목을 번갈아 물어도 다시 안 뽑게)
+    stamp = max((s.stat().st_mtime for s in srcs), default=0), len(srcs)
+    hit = _syn_cache.get(key)
+    if hit and hit[0] == stamp:
+        return hit[1]
+    table: dict[str, set[str]] = {k: set(v) for k, v in LOANWORDS.items()}
+    for k, vs in LOANWORDS.items():
+        for v in vs:
+            table.setdefault(v, set()).add(k)
+    for src in srcs:
+        text = src.read_text(encoding="utf-8", errors="replace")
+        for pat, ko_first in ((SYN_KO_EN, True), (SYN_EN_KO, False), (SYN_ABBR, True)):
+            for m in pat.finditer(text):
+                a, b = _flat(m.group(1)), _flat(m.group(2))
+                if a == b or min(len(a), len(b)) < 2 or {a, b} & SYN_STOP or ko_first and JOSA_END.search(a):
+                    continue
+                table.setdefault(a, set()).add(b)
+                table.setdefault(b, set()).add(a)
+    _syn_cache[key] = (stamp, table)
+    return table
+
+
+def _terms(text: str, syn: dict[str, set[str]] | None = None) -> list[dict[str, float]]:
+    """질문 → 개념 묶음들. 묶음 하나 = 한 단어의 {표기: 무게}: 단어(1) + 자료에서 뽑은 동의어(0.8)
+    + 한글 3자↑ 단어의 2글자 조각(0.5, 띄어쓰기가 빠진 PDF용). 덩어리마다 묶음에서 가장 잘 맞는 표기 하나만 센다"""
+    words = {_flat(JOSA.sub("", w)) for w in WORD.findall(text or "")}
+    groups = []
+    for w in sorted(w for w in words if len(w) >= 2 and w not in STOP):
+        g = {w: 1.0}
+        for s in (syn or {}).get(w, ()):
+            g.setdefault(s, 0.8)
+        if re.fullmatch(r"[가-힣]{3,}", w):
+            for i in range(len(w) - 1):
+                if w[i:i + 2] not in STOP:
+                    g.setdefault(w[i:i + 2], 0.5)
+        groups.append(g)
+    return groups
+
+
+def _matcher(t: str):
+    """말 t가 (공백 지운 글, 하이픈 지운 글)에 있는지. 2~3글자 영어(JK·FF·ROC)는 단어 경계로 (offset 속 ff X)"""
+    if re.fullmatch(r"[a-z0-9]{2,3}", t):
+        pat = re.compile(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])")
+        return lambda flat, raw: bool(pat.search(raw))
+    return lambda flat, raw: t in flat
+
+
+def _units(files: list[Path]) -> list[dict]:
+    """찾을 단위: 요약본 덩어리 (표지·목차는 제목에 강의 이름이 다 있어서 뺌), 요약본이 없으면 원문 쪽"""
+    out = []
+    for md in files:
+        got = [{"md": md, "a": c["a"], "b": c["b"], "title": c["title"], "body": c["body"]}
+               for c in _chunks(md) if not COVER.search(c["title"])]
+        out += got or [{"md": md, "a": k, "b": k, "title": "", "body": t[:3000]} for k, t in _pages(md)[1].items()]
+    for u in out:
+        u.update(ft=_flat(u["title"]), fb=_flat(u["body"]), rt=_raw(u["title"]), rb=_raw(u["body"]),
+                 fs=_flat(u["md"].stem), rs=_raw(u["md"].stem))
+        u["tlen"] = len(re.sub(r"[^\w가-힣]", "", u["ft"])) or 1
     return out
 
 
-def search(terms: set[str], files: list[Path]) -> tuple[Path, int, int] | None:
-    """출처가 없을 때: 요약본 덩어리(없으면 원문 쪽)를 키워드로 점수 매겨 가장 맞는 (파일, 시작 쪽, 끝 쪽)"""
-    units, owner = [], []
-    for md in files:
-        chunks = _chunks(md)
-        # 공백을 지우고 비교한다 (「창함수」 = 「창 함수」). 표지·목차 덩어리는 제목에 강의 이름이 다 있어서 뺀다
-        got = [(_flat(c["title"]), _flat(c["body"]), c["a"], c["b"]) for c in chunks if not COVER.search(c["title"])]
-        got = got or [("", _flat(t[:3000]), k, k) for k, t in _pages(md)[1].items()]  # 요약본 없으면 원문 쪽
-        units += got
-        owner += [md] * len(got)
-    w = _idf(terms, units)
+def _weigh(groups: list[dict[str, float]], units: list[dict], head: str = "") -> list[list[tuple[str, float, list]]]:
+    """표기마다 (표기, IDF × 무게, 덩어리별 (제목에 있나, 본문에 있나)). 어디에도 없는 표기는 뺀다
+    동의어·조각은 원래 말보다 점수를 못 받는다 (드문 엉터리 쌍 「FIR(계수 자체)」이 점수를 가져가지 않게).
+    head: 정의 질문에서 묻는 대상 말 (「z변환 ROC가 뭐야」 → roc) — 그 묶음은 2배, 나머지(배경 말)는 0.5배"""
+    n = len(units) + 1
+    out = []
+    if head not in {next(iter(g)) for g in groups}:
+        head = ""  # 대상 말이 묶음에 없으면(STOP·한 글자) 배경 0.5배도 안 한다 (모두 작아져 아무것도 안 붙던 것)
+    for g in groups:
+        forms, cap = [], None
+        for t, wt in g.items():  # 첫 표기가 원래 말
+            has = _matcher(t)
+            stem = {}  # 파일 이름은 파일마다 한 번만 본다
+            hits = [(has(u["ft"], u["rt"]), has(u["fb"], u["rb"]),
+                     stem.setdefault(u["md"], has(u["fs"], u["rs"]))) for u in units]
+            df = sum(1 for ht, hb, _ in hits if ht or hb)
+            v = math.log(n / df) * wt if df else 0.0
+            if cap is None:
+                cap = v or math.inf
+            if df:
+                focus = 1.0 if not head else 2.0 if next(iter(g)) == head else 0.5
+                forms.append((t, min(v, cap) * focus, hits))
+        out.append(forms)
+    return out
+
+
+def _unit_score(i: int, u: dict, weighed: list, cover_k: float) -> float:
+    """덩어리 하나의 점수 = Σ 묶음별 최고점(IDF × 무게 × 제목 2·본문 1·파일 이름 0.5) + 제목 덮음 가산 + ⭐
+    파일 이름: 「창 함수」 덩어리엔 「FIR 필터 설계」라는 말이 없어도 강의 제목(11주차 - FIR 필터 설계)엔 있다"""
+    s, covered, title_best = 0.0, 0, 0.0
+    for forms in weighed:
+        best, best_t, in_title = 0.0, "", False
+        for t, v, hits in forms:
+            ht, hb, hs = hits[i]
+            val = v * (2.0 if ht else 1.0) if ht or hb else v * 0.5 if hs else 0.0
+            if val > best:
+                best, best_t, in_title = val, t, ht
+        s += best
+        if in_title:
+            covered += len(best_t)
+            title_best = max(title_best, best / 2)
+    # 제목이 질문 말로 꽉 찰수록 그 개념을 다루는 덩어리 (「ROC가 뭐야」 → 제목이 「ROC」인 덩어리)
+    s += cover_k * min(1.0, covered / u["tlen"]) * title_best if s and u["ft"] else 0.0
+    return s + (0.3 if "⭐" in u["body"] else 0.0)
+
+
+def _define_head(before: str, units: list[dict], groups: list[dict[str, float]]) -> str:
+    """정의 질문의 대상 말 = 「뭐야」 바로 앞 말 (조사 떼고). 그 앞 말과 붙인 말이 자료에 있으면 합성어로 본다
+    (「선형 위상이 뭐야」 → 선형위상, 「z변환 ROC가 뭐야」 → 자료에 「z변환roc」가 없으니 roc). 합성어는 groups 맨 앞에 넣는다"""
+    words = [_flat(JOSA.sub("", w)) for w in WORD.findall(before)]
+    if not words:
+        return ""
+    if len(words) >= 2:
+        pair = words[-2] + words[-1]
+        if any(pair in u["ft"] or pair in u["fb"] for u in units):
+            groups.insert(0, {pair: 1.0})
+            return pair
+    return words[-1]
+
+
+def search(question: str, files: list[Path], syn_from: list[Path] | None = None) -> tuple[Path, int, int] | None:
+    """출처가 없을 때: 덩어리마다 점수를 매겨 가장 맞는 (파일, 시작 쪽, 끝 쪽). 기준 미만이면 None
+    syn_from: 동의어를 뽑을 자료 (보통 과목 전체 — 찾는 범위를 좁혀도 동의어는 넓게)"""
+    units = _units(files)
+    define = DEFINE.search(question)
+    groups = _terms(question, _synonyms(syn_from or files))
+    head = _define_head(question[:define.start()], units, groups) if define else ""
+    weighed = _weigh(groups, units, head)
+    cover_k = 2.0 if define else 1.0
     best, where = 0.0, None
-    for (lt, lb, a, b), md in zip(units, owner, strict=True):
-        s = sum(v * (2.0 if t in lt else 1.0) for t, v in w.items() if t in lt or t in lb) + (0.3 if "⭐" in lb else 0.0)
+    for i, u in enumerate(units):
+        s = _unit_score(i, u, weighed, cover_k)
         if s > best:
-            best, where = s, (md, a, b)
+            best, where = s, (u["md"], u["a"], u["b"])
     return where if best >= MIN_SCORE else None
 
 
@@ -192,7 +323,7 @@ def pick_refs(subject: str, words: str, cites: list[str], scope: str, solving: b
         return []
     pool = [refs[0][0]] if refs else [p for k, p in files.items() if k in _key(scope)] or list(files.values())
     pool = [p for p in pool if not ANSWER_FILE.search(p.stem)]  # 키워드 찾기는 강의자료에서만
-    hit = search(_terms(words), pool)
+    hit = search(words, pool, list(files.values()))
     return [hit] if hit else []
 
 
