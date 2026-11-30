@@ -22,7 +22,10 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import os
 import sys
+import tempfile
+import threading
 import time
 import unicodedata
 from pathlib import Path
@@ -382,12 +385,25 @@ def load(subject: str) -> dict | None:
     return read_json(p, None) if p.exists() else None
 
 
+_save_lock = threading.Lock()
+
+
 def save(plan: dict) -> None:
+    """임시 파일에 다 쓴 뒤 바꿔치기. 앱을 켜면 '오늘 할 일'과 캘린더가 동시에 불러와 같은 계획을 다시 나눠 저장하는데,
+    예전엔 둘이 같은 임시 파일 이름(<과목>.tmp)에 겹쳐 써서 긴 내용의 끝이 남아 JSON이 깨졌다 (11/30 디지털 신호처리).
+    그래서 쓸 때마다 다른 임시 파일 + 한 번에 하나씩 저장."""
     p = plan_path(plan["subject"])
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(p)
+    text = json.dumps(plan, ensure_ascii=False, indent=1)
+    with _save_lock:
+        fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=f".{p.stem}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+            os.replace(tmp, p)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
 
 
 def delete(subject: str) -> None:
