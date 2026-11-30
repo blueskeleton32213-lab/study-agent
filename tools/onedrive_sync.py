@@ -17,7 +17,7 @@
 - 동기화 켜기/끄기는 컴퓨터마다 따로 (local/sync_settings.json, 앱 사이드바의 「OneDrive 동기화」).
   꺼져 있으면 아무것도 주고받지 않는다.
   켜져 있으면 컴퓨터의 OneDrive 프로그램이 꺼져 있을 때 같이 켠다 (그래야 클라우드와 실제로 주고받음).
-  막 켰으면 OneDrive가 다른 컴퓨터 변경을 클라우드에서 받을 때까지 기다린 뒤 맞춘다 (wait_for_remote). 아직 고른 적이 없으면 OneDrive 폴더가 있을 때 켜진 것으로 본다.
+  OneDrive가 막 켜졌으면(앱이 켰거나, 켜진 지 CLIENT_FRESH=300초 안) 다른 컴퓨터 변경을 클라우드에서 받을 때까지 기다린 뒤 맞춘다 (wait_for_remote). 아직 고른 적이 없으면 OneDrive 폴더가 있을 때 켜진 것으로 본다.
     python tools/onedrive_sync.py on | off | status
 """
 from __future__ import annotations
@@ -43,6 +43,8 @@ TMP_PREFIX = ".~sync-"
 Stat = tuple[int, int]  # (크기, 수정 시각 초)
 last_message = ""  # 마지막 로그 한 줄 (앱이 결과를 보여 줄 때 쓴다)
 client_note = ""  # 이번에 OneDrive 프로그램을 켰거나 못 켰을 때 한 줄 (앱 토스트 앞에 붙인다)
+CLIENT_FRESH = 300  # OneDrive가 켜진 지 이 초 안이면 '막 켜짐'으로 보고 받을 때까지 기다린다
+_waited_at = float("-inf")  # 마지막으로 wait_for_remote를 끝낸 때 (time.monotonic)
 
 
 _received_cache: tuple[float, dict[str, Stat]] = (-1.0, {})
@@ -87,14 +89,59 @@ def client_exe() -> Path | None:
     return None
 
 
-def client_running() -> bool:
+def client_pids() -> list[int] | None:
+    """돌고 있는 OneDrive 프로그램의 PID들. 확인을 못 하면 None."""
+    import csv
     import subprocess
     try:
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq OneDrive.exe", "/NH"], capture_output=True,
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq OneDrive.exe", "/FO", "CSV", "/NH"], capture_output=True,
                              text=True, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
-        return "onedrive.exe" in out.lower()
     except Exception:
-        return True  # 확인을 못 하면 괜히 또 띄우지 않는다
+        return None
+    return [int(row[1]) for row in csv.reader(out.splitlines())
+            if len(row) > 1 and row[0].lower() == "onedrive.exe" and row[1].isdigit()]
+
+
+def client_running() -> bool:
+    pids = client_pids()
+    return pids is None or bool(pids)  # 확인을 못 하면 괜히 또 띄우지 않는다
+
+
+def client_started_at() -> float | None:
+    """OneDrive 프로그램이 켜진 시각 (epoch 초). 여러 개면 가장 먼저 켜진 것. 모르면 None."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    times = []
+    for pid in client_pids() or []:
+        h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            continue
+        try:
+            ft = [wintypes.FILETIME() for _ in range(4)]  # 만든 시각·끝난 시각·커널·사용자
+            if k32.GetProcessTimes(wintypes.HANDLE(h), *[ctypes.byref(f) for f in ft]):
+                ticks = (ft[0].dwHighDateTime << 32) | ft[0].dwLowDateTime  # 1601년부터 100ns 단위
+                times.append(ticks / 1e7 - 11644473600)
+        finally:
+            k32.CloseHandle(h)
+    return min(times) if times else None
+
+
+def should_wait(started: bool) -> bool:
+    """OneDrive가 막 켜졌으면(앱이 켰든, 컴퓨터를 켤 때 저절로 켜졌든) 클라우드에서 받을 때까지 기다려야 한다.
+    컴퓨터를 켜자마자 앱을 열면 OneDrive는 이미 켜져 있어도 아직 받는 중이라, 안 기다리면 '바뀐 것 없음'으로 끝난다.
+    방금 기다렸으면(사이드바 스위치: wake → main) 또 기다리지 않는다."""
+    if time.monotonic() - _waited_at < CLIENT_FRESH:
+        return False
+    if started:
+        return True
+    at = client_started_at()
+    return at is not None and time.time() - at < CLIENT_FRESH
 
 
 def ensure_client(log) -> bool:
@@ -126,6 +173,7 @@ def wait_for_remote(log, least: float = 15, quiet: float = 6, most: float = 60) 
     """막 켠 OneDrive가 다른 컴퓨터의 변경을 클라우드에서 받을 시간을 준다.
     안 기다리면 받기 전의 OneDrive 폴더와 맞춰서 '받을 것 없음'으로 끝나고, 그 사이 앱이 고친 파일과 나중에 충돌한다.
     받는 동안은 폴더가 계속 바뀌므로 최소 least초 뒤 quiet초 동안 그대로면(길어도 most초) 넘어간다."""
+    global _waited_at
     start = still = time.monotonic()
     last = scan(REMOTE)
     while True:
@@ -136,7 +184,8 @@ def wait_for_remote(log, least: float = 15, quiet: float = 6, most: float = 60) 
             last, still = cur, now
         if now - start >= most or (now - start >= least and now - still >= quiet):
             break
-    log(f"막 켠 OneDrive가 클라우드에서 받을 때까지 {round(now - start)}초 기다렸어요")
+    _waited_at = time.monotonic()
+    log(f"막 켜진 OneDrive가 클라우드에서 받을 때까지 {round(now - start)}초 기다렸어요")
 
 
 def skip_file(name: str) -> bool:
@@ -362,8 +411,10 @@ def wake() -> str:
     """동기화가 켜져 있으면 OneDrive 프로그램을 켜고, 막 켰으면 클라우드에서 받을 때까지 기다린다.
     앱 사이드바 스위치는 이걸 잠금(복습 카드 저장) 밖에서 먼저 불러, 기다리는 동안 카드 저장이 막히지 않게 한다.
     돌려주는 값: 켰거나 못 켰을 때 한 줄 (없으면 빈 문자열)"""
-    if enabled() and ensure_client(log) and REMOTE.is_dir():
-        wait_for_remote(log)
+    if enabled():
+        started = ensure_client(log)
+        if REMOTE.is_dir() and should_wait(started):
+            wait_for_remote(log)
     return client_note
 
 
@@ -381,7 +432,7 @@ def main() -> int:
     if not enabled():
         log("OneDrive 동기화가 꺼져 있어서 이 컴퓨터에만 저장해요 (앱 사이드바 「OneDrive 동기화」로 켜기)")
         return 0
-    if started:
+    if should_wait(started):
         wait_for_remote(log)
     return Sync(log).run()
 
