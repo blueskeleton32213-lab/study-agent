@@ -26,7 +26,7 @@ BUDGET = 2500          # 원문 근거 글자 수 상한 (질문 하나에 붙�
 FLOW_MAX = 700         # 요약본 흐름 글자 수 상한
 MAX_REFS = 2           # 출처가 여러 개여도 쪽은 2곳까지
 MIN_SCORE = 3.0        # 키워드 찾기: 이보다 낮으면 붙이지 않는다 (AI가 직접 찾게)
-COVER = re.compile(r"표지|목차|강의\s*소개|^\s*(?:cover|outline|contents|table of contents)\b", re.I)  # 영어는 제목 첫머리만
+COVER = re.compile(r"표지|목차|강의\s*소개|^\s*(?:cover|outline|contents|table of contents)\s*(?:🖼|⭐)?\s*$", re.I)  # 영어는 그 말만 있는 제목
 BROAD = re.compile(r"정리|요약|전체|흐름|목차|범위|훑어|퀴즈|문제\s*(?:내|만들)|복습|비교해\s*줘.*(?:강|주차)")
 ANSWER_FILE = re.compile(r"solution|정답|해설|답안", re.I)  # 푸는 중엔 근거로 쓰지 않는다 (정답이 보이니까)
 
