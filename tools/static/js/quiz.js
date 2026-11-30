@@ -100,7 +100,7 @@ function quizShown() { return !!qz && !ql && !$("#quizv").hidden; }
 function setQuizTop(list) {
   $("#qzHead").hidden = $("#qzSp").hidden = $("#qzNewTop").hidden = !list;
   $("#qzProg").hidden = !!list;
-  $("#qzExit").title = list ? "닫기 (Esc)" : "퀴즈 기록으로 (Esc)";
+  $("#qzExit").hidden = !!list;
   if (list) $("#qzLeft").textContent = "";
 }
 function closeQuiz(cancel = false) {
@@ -456,8 +456,8 @@ document.addEventListener("keydown", e => {
     if (i >= 0 && e.key.length === 1) { e.preventDefault(); answerMcq(i); }
   } else if (qz.phase === "feedback" && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); nextQuestion(); }
 });
-$("#qzExit").onclick = () => ql ? closeQuiz() : qz?.phase === "gen" ? showQuizList() : exitQuiz();
-document.addEventListener("keydown", e => {  // 퀴즈 기록 목록에서 Esc = 닫기
+$("#qzExit").onclick = () => qz?.phase === "gen" ? showQuizList() : exitQuiz();
+document.addEventListener("keydown", e => {  // 퀴즈 기록 목록에서 Esc = 계획표로
   if (!ql || $("#quizv").hidden || e.isComposing || document.querySelector("dialog[open]")) return;
-  if (e.key === "Escape") { e.preventDefault(); closeQuiz(); }
+  if (e.key === "Escape") { e.preventDefault(); goHome(closeQuiz); }
 });

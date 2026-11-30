@@ -58,8 +58,8 @@ function closeStudio(cancel = false) {
   if (st?.gen?.timer) clearInterval(st.gen.timer);
   st = null; $("main").classList.remove("studio"); $("#studiov").hidden = true;
 }
-// 문서·진행 화면에서는 목록으로, 목록에서는 닫기
-$("#stExit").onclick = () => st && st.view !== "home" ? (st.view = "home", loadStudio()) : closeStudio();
+// 문서·진행 화면에서는 목록으로 (목록에서는 버튼 없음, Esc = 계획표)
+$("#stExit").onclick = () => { if (st && st.view !== "home") { st.view = "home"; loadStudio(); } };
 $("#stSubj").onchange = e => { if (st) { st.subject = e.target.value; st.view = "home"; loadStudio(); } };
 
 async function loadStudio() {
@@ -73,8 +73,7 @@ function renderStudio() {
   const stage = $("#stStage"), tools = $("#stTools");
   $("#stSubj").disabled = false;
   $("#stSubj").hidden = st.view !== "home";
-  $("#stExit").title = st.view !== "home" ? "목록으로 (Esc)" : "닫기 (Esc)";
-  $("#stExit").innerHTML = icon(st.view !== "home" ? "back" : "close");
+  $("#stExit").hidden = st.view === "home";
   tools.innerHTML = "";
   const typeOf = d => ST_TYPES[d.type] || ST_TYPES.custom;
   const g = st.gen;
@@ -226,7 +225,7 @@ async function generateStudio(kind, scope, custom) {
 document.addEventListener("keydown", e => {
   if (!studioShown() || e.isComposing || document.querySelector("dialog[open]")) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f" && st.view === "doc") { e.preventDefault(); return openFind(); }
-  if (e.key === "Escape") { e.preventDefault(); if (!$("#stFind").hidden) return closeFind(); $("#stExit").click(); }
+  if (e.key === "Escape") { e.preventDefault(); if (!$("#stFind").hidden) return closeFind(); st.view === "home" ? goHome(closeStudio) : $("#stExit").click(); }
 });
 
 /* 정리 자료 안에서 찾기: 앱 창(pywebview)은 브라우저 Ctrl+F가 꺼져 있어 직접 만든다.

@@ -19,7 +19,6 @@ async function openHistory() {
   $("#hvKind").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.k === hv.kind));
   $("#hvSearch").value = "";
   $("main").classList.add("histing"); $("#historyv").hidden = false;
-  $("#hvExit").innerHTML = icon("close");
   $("#hvStage").innerHTML = '<div class="st-wrap"><div class="typing">불러오는 중</div></div>';
   await loadChats();
   $("#hvSearch").focus();
@@ -94,7 +93,6 @@ function renderChats() {
   });
 }
 $("#hvSearch").oninput = e => { if (hv) { hv.q = e.target.value; renderChats(); } };
-$("#hvExit").onclick = closeHistory;
 async function openChat(id) {
   if (busy) return toast("답변이 끝난 뒤에 열 수 있어요");
   let rec;
@@ -125,7 +123,7 @@ async function renameChat(id) {
 }
 document.addEventListener("keydown", e => {
   if (!hv || e.isComposing || document.querySelector("dialog[open]")) return;
-  if (e.key === "Escape" && document.activeElement?.id !== "hvSearch") { e.preventDefault(); closeHistory(); }
+  if (e.key === "Escape" && document.activeElement?.id !== "hvSearch") { e.preventDefault(); goHome(closeHistory); }
   else if (e.key === "Escape") { e.preventDefault(); e.target.blur(); }
 });
 if (history.length && !chatId) saveChat();  // 예전부터 브라우저에 남아 있던 대화를 첫 기록으로 옮겨둔다

@@ -92,11 +92,15 @@ function openPlan(opt = {}) {
   if (document.activeElement) document.activeElement.blur();
   showCalendar();
 }
+// 사이드바 화면(대화 기록·퀴즈·복습·스튜디오) 맨 위 단계에서 Esc = 계획표 달력. 계획 만들 과목이 없으면 그 화면만 닫기
+function goHome(close) {
+  if (state?.subjects?.some(s => s.files.length)) openPlan();
+  else close();
+}
 function setPlanHead(title, back) {
   $("#planv").classList.toggle("cal-mode", !back);
   $("#pvTitle").textContent = title;
-  $("#pvExit").innerHTML = icon(back ? "back" : "close");
-  $("#pvExit").title = back ? "달력으로 (Esc)" : "닫기 (Esc)";
+  $("#pvExit").hidden = !back;
 }
 function showCalendar() {
   pv.mode = "cal"; pv.subject = pv.data = pv.form = null;
@@ -122,7 +126,7 @@ function closePlan() {
   pv = null; $("main").classList.remove("planning"); $("#planv").hidden = true;
   if ($("#todayPlans")) loadTodayPlans();
 }
-$("#pvExit").onclick = () => pv?.mode === "setup" ? showCalendar() : closePlan();
+$("#pvExit").onclick = () => { if (pv?.mode === "setup") showCalendar(); };
 
 function startPlanSetup() {
   const p = pv.data.plan, c = pv.data.candidates;
@@ -374,8 +378,7 @@ document.addEventListener("keydown", e => {
   if (!pv || e.isComposing || document.querySelector("dialog[open]") || e.key !== "Escape") return;
   if (["INPUT", "SELECT"].includes(document.activeElement?.tagName)) { e.preventDefault(); return document.activeElement.blur(); }
   e.preventDefault();
-  if (pv.mode === "setup") return showCalendar();
-  closePlan();
+  if (pv.mode === "setup") showCalendar();  // 달력에서는 Esc로 닫지 않는다 (여기가 맨 처음 화면)
 });
 
 // 사이드바 맨 위 '학습 튜터' 로고: 어디서든 모든 과목 달력으로 (계획표를 보고 있으면 달력 탭으로)

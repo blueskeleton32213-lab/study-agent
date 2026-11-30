@@ -29,7 +29,7 @@ function setReviewTop(list, title = "복습 기록") {
   $("#rvHead").hidden = $("#rvSp").hidden = !list;
   $("#rvHead").textContent = title;
   $("#rvProg").hidden = !!list;
-  $("#rvExit").title = list ? "닫기 (Esc)" : "복습 기록으로 (Esc)";
+  $("#rvExit").hidden = list && !rl?.rec;  // 복습 기록 목록(맨 위 단계)엔 없음
   if (list) $("#rvLeft").textContent = "";
 }
 // 복습 메뉴 → 복습 기록 목록 (맨 위에 오늘 복습할 카드, 아래에 지난 복습)
@@ -304,7 +304,7 @@ document.addEventListener("keydown", e => {
   if (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
   if (document.querySelector("dialog[open]")) return;
   if (rl) {  // 복습 기록 화면: Esc = 한 단계 뒤로·닫기, Enter = 복습 시작 / 기록으로 돌아가기
-    if (e.key === "Escape") { e.preventDefault(); return rl.rec ? backFromRecord() : closeReview(); }
+    if (e.key === "Escape") { e.preventDefault(); return rl.rec ? backFromRecord() : goHome(closeReview); }
     if (e.key === "Enter" && !e.target.closest?.("button, .chat-row")) {
       if (rl.rec && rl.peek !== null) { e.preventDefault(); return backFromRecord(); }
       if (!rl.rec && $("#rlStart")) { e.preventDefault(); return startReview(); }
@@ -321,4 +321,4 @@ document.addEventListener("keydown", e => {
   const b = RV_BTNS.find(x => x.hotkey === e.key);
   if (b && rv.revealed && !rv.queue[0].repeat) { e.preventDefault(); answer(b.key); }
 });
-$("#rvExit").onclick = () => !rl ? showReviewList() : rl.rec ? backFromRecord() : closeReview();
+$("#rvExit").onclick = () => { if (!rl) showReviewList(); else if (rl.rec) backFromRecord(); };

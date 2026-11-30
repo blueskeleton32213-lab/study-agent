@@ -57,7 +57,8 @@ const ICONS = {
 const icon = (n, s = 18) => `<svg class="i" viewBox="0 0 24 24" width="${s}" height="${s}" aria-hidden="true">${ICONS[n] || ""}</svg>`;
 document.querySelectorAll("[data-i]").forEach(el => { el.outerHTML = icon(el.dataset.i); });
 $("#sendBtn").innerHTML = icon("send");
-for (const id of ["#qzExit", "#rvExit", "#stExit", "#pvExit"]) $(id).innerHTML = icon("close");
+// 사이드바 화면 위 버튼은 한 단계 뒤로만 (맨 위 단계엔 없음, Esc = 계획표 — goHome)
+for (const id of ["#qzExit", "#rvExit", "#stExit", "#pvExit"]) $(id).innerHTML = icon("back");
 
 function toast(text, ms = 2600) {
   const t = document.createElement("div"); t.className = "toast"; t.textContent = text; t.setAttribute("role", "status");
