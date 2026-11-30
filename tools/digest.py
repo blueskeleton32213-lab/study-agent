@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -43,6 +44,15 @@ def source_name(md: Path) -> str:
     return md.name
 
 
+def clean(body: str) -> str:
+    """모델 출력에서 요약본만: 첫 `### 쪽` 머리말 앞의 말(「I'm going to say…」 같은 잡담, 겹치는 제목 줄)은 버린다.
+    머리말이 하나도 없으면 요약이 아니라 거절·잡담으로 보고 실패 처리 (잘못된 요약본이 캐시에 남지 않게)"""
+    m = re.search(r"^###\s*(?:p|pp|slide|part)\.?\s*\d", body, re.M)  # 쪽 번호가 있는 머리말만 (「### 요약」은 X)
+    if not m:
+        raise RuntimeError("요약본 형식이 아님 (`### 쪽` 머리말 없음): " + body[:80].replace("\n", " "))
+    return body[m.start():].strip()
+
+
 def make(md: Path, out: Path) -> str:
     name = source_name(md)
     prompt = PROMPT.format(name=name, text=md.read_text(encoding="utf-8"))
@@ -52,6 +62,7 @@ def make(md: Path, out: Path) -> str:
     body = (data.get("result") or "").strip()
     if data.get("is_error") or not body:
         raise RuntimeError(body or "요약 실패")
+    body = clean(body)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(f"# {name} 요약본 (원문: texts/{md.relative_to(TEXTS).as_posix()})\n\n{body}\n", encoding="utf-8")
     return out.read_text(encoding="utf-8")
