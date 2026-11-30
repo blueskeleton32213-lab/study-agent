@@ -286,7 +286,9 @@ class Handler(BaseHTTPRequestHandler):
         """/api/plan — 계획표: 과목의 계획(자동 체크·밀린 칸 다시 나누기 포함) + 넣을 수 있는 강의자료"""
         try:
             subj = safe_name(parse_qs(urlparse(self.path).query)["subject"][0])
-            self._json({"plan": plan.view(subj), "candidates": plan.candidates(subj), "future": plan.future_hint(subj)})
+            sc = plan.scope_of(subj)  # 강의계획서·공지로 맞춘 시험 이름·날짜·범위 (새 계획의 기본값)
+            self._json({"plan": plan.view(subj), "candidates": plan.candidates(subj), "future": plan.future_hint(subj),
+                        "scope": {k: sc.get(k, "") for k in ("exam", "date", "range")}})
         except (ValueError, KeyError) as exc:
             self._json({"error": str(exc)}, 400)
 

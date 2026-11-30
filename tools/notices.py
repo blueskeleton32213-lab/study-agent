@@ -222,6 +222,110 @@ def apply_plan(subject: str, exams: list[dict], info_changed: bool) -> str:
     return msg
 
 
+# ───────────────────────── 시험 범위·자료 비중 (강의계획서 + 공지 → 계획표 가중치) ─────────────────────────
+SYLLABUS = ROOT / "data" / "syllabus"
+SCOPES = NOTICES / "scope"  # <과목>.json {sig, exam, date, range, files: {파일: {week, inRange, factor, why}}}
+FACTOR_MIN, FACTOR_MAX = 0.7, 1.5
+WEEK_IN_NAME = re.compile(r"(\d+)\s*주차|week\s*_?(\d+)", re.I)
+SCOPE_SCHEMA = {"type": "object", "properties": {
+    "exam": {"type": "string"}, "date": {"type": "string"}, "range": {"type": "string"},
+    "files": {"type": "array", "items": {"type": "object", "properties": {
+        "file": {"type": "string"}, "week": {"type": "integer"}, "inRange": {"type": "boolean"},
+        "factor": {"type": "number"}, "why": {"type": "string"}},
+        "required": ["file", "week", "inRange", "factor", "why"]}}},
+    "required": ["exam", "date", "range", "files"]}
+
+SCOPE_PROMPT = """대학 강의 「{subject}」의 다음 중간·기말 시험 공부 계획을 짜려고 한다. 아래 강의계획서와 iClass 공지에서 나온 시험 정보로,
+강의자료 파일마다 ① 몇 주차 자료인지 ② 이번 시험 범위에 드는지 ③ 시험 비중을 더 주거나 덜 줄지를 정한다.
+
+규칙:
+- 이번 시험 = 공지의 시험 중 오늘({today}) 이후 가장 가까운 중간고사·기말고사 (퀴즈 말고). exam에 그 이름, date에 YYYY-MM-DD(모르면 ""),
+  range에 공지·계획서에 적힌 범위 그대로(없으면 "").
+- week: 파일 이름에 "N주차"·"Week N"이 있으면 **그 번호가 주차**다 (계획서 주제 순서와 달라도 이걸 따른다 — 교수님이 붙인 이름).
+  없으면 파일 이름·주제를 강의계획서 주차별 계획의 주제와 맞춰 고른다 (강의 번호와 주차는 다를 수 있다. 한 주에 강의 2개도 있다). 모르면 0.
+  inRange는 이 week로 판단한다.
+- inRange: 범위가 주차나 주제로 적혀 있으면 그 안의 자료만 true. 범위를 모르거나 "전 범위"면 모두 true.
+  번호 없는 보충 자료(교재 장 등)는 범위 안 주제를 다루면 true.
+- factor: 기본 1. 공지·계획서가 **그 자료(또는 자료 종류)의 시험 비중을 직접 말한 경우에만** 바꾼다 (최소 {fmin}, 최대 {fmax}).
+  예: "튜토리얼에서 50%" → 튜토리얼 파일 1.3, "퀴즈 기출에서 30%"처럼 강의자료가 아닌 출처는 factor로 바꾸지 않는다.
+  추측으로 바꾸지 않는다. 바꿨으면 why에 근거를 짧게 (예: "공지: 튜토리얼 50%"). 안 바꿨으면 why는 "".
+- 모든 파일을 빠짐없이, 파일 이름은 아래 목록 그대로.
+
+## 공지에서 나온 시험 정보
+{notice}
+
+## 강의계획서
+{syllabus}
+
+## 강의자료 파일
+{files}"""
+
+
+def scope(subject: str, notice: str) -> bool:
+    """강의계획서·공지 시험 정보·강의자료 목록이 바뀌었을 때만 AI로 다시 맞춘다. 새로 맞췄으면 True"""
+    import hashlib
+    syl_p = SYLLABUS / f"{subject}.md"
+    syllabus = syl_p.read_text(encoding="utf-8") if syl_p.exists() else ""
+    files = [f["file"] for f in plan.toc_files(subject)]
+    if not files or not (syllabus or notice):
+        return False
+    sig = hashlib.sha1("\n".join([syllabus.split("\n", 1)[-1], notice, *files]).encode("utf-8")).hexdigest()[:16]
+    path = SCOPES / f"{subject}.json"
+    if read_json(path, {}).get("sig") == sig:
+        return False
+    fail = path.with_suffix(".fail.json")  # 같은 입력으로 실패했으면 하루는 다시 안 해 본다 (확인마다 최대 5분씩 붙잡지 않게)
+    last = read_json(fail, {})
+    if last.get("sig") == sig and time.time() - last.get("at", 0) < 86400:
+        return False
+    prompt = SCOPE_PROMPT.format(subject=subject, today=plan.today().isoformat(), fmin=FACTOR_MIN, fmax=FACTOR_MAX,
+                                 notice=notice or "없음", syllabus=syllabus[:8000] or "없음", files="\n".join(f"- {f}" for f in files))
+    try:
+        got, data = scope_files(prompt, files)
+    except (RuntimeError, TimeoutError, OSError, ValueError, TypeError):
+        SCOPES.mkdir(parents=True, exist_ok=True)
+        fail.write_text(json.dumps({"sig": sig, "at": time.time()}), encoding="utf-8")
+        raise
+    fail.unlink(missing_ok=True)
+    SCOPES.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"sig": sig, "exam": str(data.get("exam") or ""), "date": str(data.get("date") or ""),
+                                "range": str(data.get("range") or ""), "files": got}, ensure_ascii=False, indent=1),
+                    encoding="utf-8")
+    return True
+
+
+def scope_files(prompt: str, files: list[str]) -> tuple[dict, dict]:
+    """AI 한 번 → ({파일: {week, inRange, factor, why}}, 원래 결과)"""
+    data = (engines.run_once("digest", prompt, schema=SCOPE_SCHEMA, timeout=300).get("structured_output") or {})
+    got = {}
+    for row in data.get("files") or []:
+        name = plan.nfc(str(row.get("file") or ""))
+        if name in files:
+            factor = min(max(float(row.get("factor") or 1), FACTOR_MIN), FACTOR_MAX)
+            named = WEEK_IN_NAME.search(name)  # 파일 이름의 주차가 있으면 그게 맞다 (모델이 주제 순서로 바꿔 붙이는 것 막기)
+            week = int(next(g for g in named.groups() if g)) if named else int(row.get("week") or 0)
+            got[name] = {"week": week, "inRange": bool(row.get("inRange", True)),
+                         "factor": round(factor, 2), "why": str(row.get("why") or "").strip() if factor != 1 else ""}
+    if not got:
+        raise ValueError("시험 범위를 맞추지 못했어요")
+    return got, data
+
+
+def scope_notice(subject: str) -> str:
+    """범위를 새로 맞췄을 때 계획이 있으면 알릴 말 (계획은 '다시 짜기' 때 반영 — 이미 짠 칸을 몰래 바꾸지 않는다)"""
+    pl = plan.load(subject)
+    sc = read_json(SCOPES / f"{subject}.json", {})
+    if not pl or pl["exam"] < plan.today().isoformat() or not sc.get("files"):
+        return ""
+    out = [f for f in pl["files"] if not sc["files"].get(f, {}).get("inRange", True)]
+    if not out and all(v.get("factor", 1) == 1 for v in sc["files"].values()):
+        return ""  # 범위 밖 자료도, 비중을 바꾼 자료도 없으면 알릴 게 없다
+    msg = f"강의계획서·공지로 시험 범위({sc.get('range') or '전체'})와 자료 비중을 맞췄어요"
+    msg += f". 계획에 범위 밖 자료 {len(out)}개가 있어요 — '다시 짜기'로 반영하세요" if out else ". '다시 짜기'를 하면 시간 배분에 반영돼요"
+    plan.set_notice(pl, msg)
+    plan.save(pl)
+    return msg
+
+
 _lock = threading.Lock()
 
 
@@ -246,10 +350,16 @@ def check(force: bool = False) -> dict:
             if analyze(store):
                 save_store(store)
             exams = exams_of(store)
-            msg = apply_plan(store["subject"], exams, write_files(store, exams))
+            subj = store["subject"]
+            msg = apply_plan(subj, exams, write_files(store, exams))
+            try:
+                if scope(subj, "\n".join(exam_line(e) for e in upcoming(exams))):
+                    msg = " · ".join(m for m in (msg, scope_notice(subj)) if m)
+            except (RuntimeError, TimeoutError, OSError, ValueError) as exc:
+                print(f"[{subj}] 시험 범위 맞추기 실패 (다음에 다시): {exc}", file=sys.stderr)
             if msg:
-                changed.append(store["subject"])
-                msgs.append(f"{store['subject']}: {msg}")
+                changed.append(subj)
+                msgs.append(f"{subj}: {msg}")
         return {"changed": changed, "msgs": msgs}
     finally:
         _lock.release()

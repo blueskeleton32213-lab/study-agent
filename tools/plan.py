@@ -213,20 +213,43 @@ def weigh(e: dict, top_star: int) -> tuple[float, list[str]]:
     return round(min(max(w, 0.6), 2.2), 2), why
 
 
+SCOPES = ROOT / "data" / "notices" / "scope"  # 강의계획서+공지로 맞춘 시험 범위·자료 비중 (tools/notices.py가 씀)
+
+
+def scope_of(subject: str) -> dict:
+    """{exam, date, range, files: {파일: {week, inRange, factor, why}}} — 없으면 {}"""
+    sc = read_json(SCOPES / f"{subject}.json", {})
+    return sc if isinstance(sc, dict) and isinstance(sc.get("files"), dict) else {}
+
+
 def weights(subject: str, files: list[dict]) -> dict[str, tuple[float, list[str]]]:
+    """출제 비중·약점 가중치 × 강의계획서·공지가 직접 말한 자료 비중 (예: 「튜토리얼 50%」 → 튜토리얼 ×1.3)"""
     ev = evidence(subject, files)
     top = max((e["star"] for e in ev.values()), default=0)
-    return {n: weigh(e, top) for n, e in ev.items()}
+    sc = scope_of(subject).get("files", {})
+    out = {}
+    for n, e in ev.items():
+        w, why = weigh(e, top)
+        s = sc.get(n) or {}
+        if s.get("factor", 1) != 1:
+            w = round(min(max(w * s["factor"], 0.6), 2.2), 2)
+            why = why + [s.get("why") or "강의계획서·공지 비중"]
+        out[n] = (w, why)
+    return out
 
 
 def candidates(subject: str) -> list[dict]:
     files = toc_files(subject)
     ws = weights(subject, files)
+    sc = scope_of(subject).get("files", {})
     out = []
     for f in files:
         w, why = ws[f["file"]]
+        s = sc.get(f["file"]) or {}
+        tags = ([f"{s['week']}주차"] if s.get("week") else []) + ([] if s.get("inRange", True) else ["시험 범위 밖"])
         out.append({"file": f["file"], "pages": f["pages"], "unit": f["unit"].strip(), "num": f["num"],
-                    "weight": w, "why": why, "minutes": round(f["pages"] * MIN_PER[f["unit"]] * w)})
+                    "weight": w, "why": tags + why, "minutes": round(f["pages"] * MIN_PER[f["unit"]] * w),
+                    "inRange": s.get("inRange", True)})
     return out
 
 

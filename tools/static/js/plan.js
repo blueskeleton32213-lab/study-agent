@@ -147,9 +147,11 @@ $("#pvExit").onclick = () => { if (pv?.mode === "setup") showCalendar(); };
 function startPlanSetup() {
   const p = pv.data.plan, c = pv.data.candidates;
   const d14 = new Date(); d14.setDate(d14.getDate() + 14);
+  // 새 계획: 강의계획서·공지로 맞춘 시험 날짜와 범위 안 자료를 기본으로 (없으면 2주 뒤·전체)
+  const sc = pv.data.scope || {}, scDate = sc.date > isoDay(new Date()) ? sc.date : "";
   pv.form = p
     ? { exam: p.exam, off: new Set(p.off), files: new Set(p.files.filter(f => c.some(x => x.file === f))) }
-    : { exam: isoDay(d14), off: new Set(), files: new Set(c.map(x => x.file)) };
+    : { exam: scDate || isoDay(d14), off: new Set(), files: new Set(c.filter(x => x.inRange !== false).map(x => x.file)) };
   // 아직 안 올라온 강의: 다시 짤 때는 이미 올라온 번호를 건너뛴다
   const h = pv.data.future, d7 = new Date(); d7.setDate(d7.getDate() + 7);
   const fc = p?.futureCfg, gone = fc ? Math.max(0, h.next - fc.start) : 0;
@@ -167,6 +169,12 @@ function planEstimate() {
   const rev = days >= 10 ? 3 : days >= 5 ? 2 : days >= 3 ? 1 : 0;
   // 하루 분량은 정하지 않고 계산: 진도는 복습 기간 전 날들에, 시험 직전 정리는 따로 (plan.py와 같은 방식)
   return { need, days, rev, learn: days - rev, perDay: Math.round(need / Math.max(days - rev || days, 1)) };
+}
+// 계획 짜기 화면 위: 강의계획서·공지로 맞춘 이번 시험 범위 (새 계획이면 범위 밖 자료는 처음부터 빼 둠)
+function scopeLine(sc, fresh) {
+  if (!sc?.range) return "";
+  return `<p class="meta" style="margin:0 0 8px">${esc(sc.exam || "이번 시험")} 범위: ${esc(sc.range)} (iClass 공지·강의계획서)
+    — 범위 밖 자료엔 「시험 범위 밖」이 붙어요${fresh ? ", 처음엔 빼 뒀어요" : ""}.</p>`;
 }
 function renderPlanSetup() {
   const f = pv.form, c = pv.data.candidates, p = pv.data.plan;
@@ -186,6 +194,7 @@ function renderPlanSetup() {
       <div class="full"><label>쉬는 요일 <span class="opt" style="font-weight:400;color:var(--muted)">(고른 요일엔 할 일을 넣지 않아요)</span></label>
         <div class="seg" id="pvOff">${SUN_FIRST.map(i => `<button type="button" data-d="${i}" class="${f.off.has(i) ? "on" : ""}">${WEEK[i]}</button>`).join("")}</div></div>
     </div>
+    ${scopeLine(pv.data.scope, !p)}
     <div class="pv-sel"><span class="st-h">시험 범위 강의자료 (${c.length}개)</span>
       <button class="btn ghost" id="pvAll">전체 선택</button><button class="btn ghost" id="pvNone">전체 해제</button></div>
     <div class="pv-files">${fileRows}</div>
