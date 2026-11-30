@@ -105,7 +105,7 @@ function setPlanHead(title, back) {
 function showCalendar() {
   pv.mode = "cal"; pv.subject = pv.data = pv.form = null;
   pv.cal.plans = null;  // 계획 짜기 화면에서 돌아올 때 폼이 남아 보이지 않게 '불러오는 중'부터
-  setPlanHead("시험 계획표", false);
+  setPlanHead("캘린더", false);
   loadCalendar();
 }
 // 한 과목 계획 만들기·다시 짜기 (시험 날짜·쉬는 요일·범위). 다 하거나 취소하면 달력으로
@@ -393,7 +393,7 @@ async function loadTodayPlans() {
   const box = $("#todayPlans"), hint = $("#planHint");
   if (!box) return;
   // 계획이 없으면 맨 위 칸은 비우고 아래에 한 줄 안내만
-  hint.innerHTML = plans.length ? "" : '시험이 다가오면 <a id="tpMake">시험 계획표</a>를 만들어 보세요. 이 화면 맨 위에 오늘 할 일이 떠요.';
+  hint.innerHTML = plans.length ? "" : '시험이 다가오면 <a id="tpMake">캘린더</a>에서 계획을 만들어 보세요. 이 화면 맨 위에 오늘 할 일이 떠요.';
   if (!plans.length) { box.innerHTML = ""; $("#tpMake").onclick = openPlan; return; }
   const all = [];
   box.innerHTML = plans.map(p => {
@@ -404,7 +404,7 @@ async function loadTodayPlans() {
     return `<div class="today-plan">
       <div class="hd"><b>${esc(p.subject)}</b><span class="pv-tag">${p.dday ? `D-${p.dday}` : "D-day"}</span>
         ${meta([p.today.length ? `오늘 ${done}/${p.today.length}칸` : "오늘은 쉬는 날", `전체 ${Math.round(p.progress.done / Math.max(p.progress.total, 1) * 100)}%`])}
-        <button class="btn ghost" data-open="${esc(p.subject)}">계획표</button></div>
+        <button class="btn ghost" data-open="${esc(p.subject)}">캘린더</button></div>
       ${p.notice ? `<div class="pv-note info">${esc(p.notice)}</div>` : ""}
       ${tasks.length ? `<div class="pv-list">${tasks.map(t => taskRow(t, { subject: p.subject })).join("")}</div>`
         : `<div class="blank">${p.today.length ? "오늘 할 일을 다 했어요" : "오늘은 계획된 할 일이 없어요"}</div>`}
