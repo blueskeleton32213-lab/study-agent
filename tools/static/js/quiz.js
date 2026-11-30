@@ -85,7 +85,7 @@ function updateQuizStyleInfo() {
     i.guide = null; i.stale = true; updateQuizStyleInfo();
   };
 }
-$("#qSubj").onchange = e => loadQuizStyle(e.target.value);
+$("#qSubj").onchange = e => { loadQuizStyle(e.target.value); setSubject(e.target.value); };  // 새 퀴즈 과목을 고르면 사이드바 과목도 같이
 $("#qStyle").onclick = e => { const b = e.target.closest("button"); if (b && !b.disabled) setQuizStyle(b.dataset.v); };
 $("#qNote").oninput = $("#qPicks").oninput = updateQuizStyleInfo;
 function showQuizView() {
@@ -165,7 +165,11 @@ function renderQuizList() {
           <span class="when">${status(r)}</span>
           <span class="ops"><button class="icon-btn ren" title="제목 바꾸기" aria-label="제목 바꾸기">${icon("edit", 16)}</button><button class="icon-btn del" title="삭제" aria-label="삭제">${icon("trash", 16)}</button></span>
         </div>`).join("")}</div></div>`).join("")}</div>`;
-  $("#qzStage").querySelectorAll(".chip-btn").forEach(b => b.onclick = () => { ql.subj = b.dataset.s === "" ? "" : subs[+b.dataset.k]; renderQuizList(); });
+  // 있는 과목 칩은 사이드바에서 그 과목을 누른 것과 같게 (followSubject가 이 목록도 그 과목으로 다시 그린다). 전체·과목 없음·지운 과목은 이 목록만 거른다
+  $("#qzStage").querySelectorAll(".chip-btn").forEach(b => b.onclick = () => {
+    ql.subj = b.dataset.s === "" ? "" : subs[+b.dataset.k];
+    if (state.subjects.some(s => s.name === ql.subj)) setSubject(ql.subj); else renderQuizList();
+  });
   const g = $("#qlGen"); if (g) g.onclick = g.onkeydown = e => { if (e.type === "click" || e.key === "Enter") { ql = null; setQuizTop(false); renderQuiz(); } };
   $("#qzStage").querySelectorAll(".chat-row[data-id]").forEach(row => {
     const id = row.dataset.id;

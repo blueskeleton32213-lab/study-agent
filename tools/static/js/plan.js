@@ -369,7 +369,11 @@ function bindCalendar() {
   st.querySelectorAll(".cal-cell").forEach(b => b.onclick = () => {
     pv.cal.sel = b.dataset.d; const top = st.scrollTop; renderCalendar(); st.scrollTop = top;
   });
-  st.querySelectorAll("[data-only]").forEach(b => b.onclick = () => { pv.cal.only = pv.cal.only === b.dataset.only ? null : b.dataset.only; renderCalendar(); });
+  // 과목 하나만 걸러 보면 사이드바에서 그 과목을 누른 것과 같게 (다른 메뉴도 그 과목으로 열린다). 전체로 풀 때는 그대로
+  st.querySelectorAll("[data-only]").forEach(b => b.onclick = () => {
+    pv.cal.only = pv.cal.only === b.dataset.only ? null : b.dataset.only; renderCalendar();
+    if (pv.cal.only && state.subjects.some(s => s.name === pv.cal.only)) setSubject(pv.cal.only);
+  });
   st.querySelectorAll("[data-make]").forEach(b => b.onclick = () => openPlanSetup(b.dataset.make));
   bindEmptyChips(st);
   st.querySelectorAll("[data-re]").forEach(b => b.onclick = () => openPlanSetup(b.dataset.re));
