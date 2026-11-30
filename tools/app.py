@@ -152,14 +152,13 @@ def iclass_keepalive() -> None:
 
 
 def after_iclass_sync(send, got: dict, blocked: list) -> None:
-    """받기가 끝나면: 받은 자료를 텍스트로 추출하고 결과를 알린 뒤,
-    공지·강의계획서로 시험 날짜·범위를 맞추고 계획이 없는 과목은 자동으로 만든다 (처음 쓰는 사람용, 뒤에서 1~2분)"""
+    """받기가 끝나면: 받은 자료를 텍스트로 추출하고 결과를 알린다.
+    (그다음 공지·강의계획서로 시험 계획 맞추기는 받기 화면이 /api/notices/check를 따로 불러 진행 상황을 보여 준다)"""
     if got:
         send({"type": "line", "text": "받은 자료를 읽는 중 (텍스트 추출)…"})
         with sync_lock:
             run_tool("extract.py")
     send({"type": "result", "got": got, "blocked": blocked})
-    threading.Thread(target=notices.check, kwargs={"force": True}, daemon=True).start()
 
 
 def stop_iclass() -> None:
@@ -420,8 +419,9 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(r, 200 if r["ok"] else 401)
 
     def _post_notices_check(self, url):
-        """/api/notices/check — 캘린더를 열 때: iClass 공지를 읽어 시험 날짜·유형을 계획표·시험 스타일에 반영 (몇 시간에 한 번만)"""
-        return self._json(notices.check())
+        """/api/notices/check — iClass 공지·강의계획서로 시험 날짜·범위·유형을 계획표·시험 스타일에 반영하고 계획이 없는 과목은 만든다.
+        캘린더를 열 때는 몇 시간에 한 번만, iClass 자료 받기가 끝난 뒤엔 force로 바로"""
+        return self._json(notices.check(bool(json.loads(self._body() or b"{}").get("force"))))
 
     def _post_iclass_sync(self, url):
         """/api/iclass/sync"""

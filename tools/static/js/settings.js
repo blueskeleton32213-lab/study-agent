@@ -205,6 +205,24 @@ async function iclassSync(subjects = [], shown = null) {
   saveChat();
   setBusy(false); await loadState(); scrollDown(true);
   $("#input").focus();
+  if (result) planAfterSync(inner);
+}
+// 받은 뒤: 공지·강의계획서로 시험 날짜·범위를 맞추고 계획이 없는 과목은 자동으로 만든다 (1~2분, 기다리는 동안 다른 걸 해도 된다)
+async function planAfterSync(inner) {
+  const line = document.createElement("div"); line.className = "typing";
+  line.textContent = "시험 계획 맞추는 중 (iClass 공지·강의계획서, 1~2분 — 다른 걸 해도 돼요)";
+  inner.append(line); scrollDown();
+  let r = {};
+  try { r = await (await api("/api/notices/check", { method: "POST", body: JSON.stringify({ force: true }) })).json(); }
+  catch { r = { error: true }; }  // 서버가 끊겼으면 '바뀐 게 없어요'가 아니라 실패로
+  const out = document.createElement("div"); out.className = "md";
+  out.innerHTML = md(r.msgs?.length ? "**시험 계획을 맞췄어요** (캘린더에서 볼 수 있어요)\n\n" + r.msgs.map(m => `- ${m}`).join("\n")
+    : r.login ? "iClass 로그인이 풀려서 시험 계획은 맞추지 못했어요. 캘린더에서 다시 로그인하면 이어서 해요."
+    : r.skipped === "busy" ? "시험 계획은 이미 맞추는 중이에요. 끝나면 캘린더에 떠요."
+    : r.error ? "시험 계획을 맞추지 못했어요. 캘린더를 열 때 다시 해 볼게요."
+    : "시험 계획은 그대로예요 (공지·강의계획서에서 바뀐 게 없어요).");
+  line.replaceWith(out); scrollDown();
+  if (r.changed?.length) { if (pv?.mode === "cal") loadCalendar(); else if ($("#todayPlans")) loadTodayPlans(); }
 }
 $("#icBtn").onclick = () => iclassSync([], null);
 
