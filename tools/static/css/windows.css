@@ -60,6 +60,26 @@ main.histing #chat, main.histing .composer { display: none; }
 main.planning #chat, main.planning .composer { display: none; }
 :root { --s0: #9B8CFF; --s1: #2DD4BF; --s2: #FBBF24; --s3: #FB7185; --s4: #60A5FA; --s5: #4ADE80; --s6: #F472B6; --s7: #A3E635; }
 :root[data-theme="day"] { --s0: #6B5BEF; --s1: #0D9488; --s2: #C2780A; --s3: #E11D48; --s4: #2563EB; --s5: #16A34A; --s6: #DB2777; --s7: #65A30D; }
+/* 과목 색 (사이드바 우클릭으로 바꿈): 점·얇은 줄·테두리에만 쓰고 글자색은 그대로 */
+.sdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--muted)); flex: none; }
+.sdot[hidden] { display: none; }
+.subj .sdot { margin-right: -2px; }
+.title .sdot { align-self: center; margin-right: -4px; }
+#stDot { margin-right: -2px; }
+#awDot { margin-right: -2px; }
+.chip-btn .sdot { margin-right: 7px; }
+.subj-tag { display: inline-flex; align-items: center; gap: 6px; }
+.today-plan[data-sc] { border-left: 3px solid var(--c); }
+.today-plan .hd .sdot { align-self: center; }
+.chat-row[data-sc]::before { content: ""; position: absolute; left: -10px; top: 14px; bottom: 14px; width: 3px; border-radius: 2px; background: var(--c); }
+.color-menu { position: fixed; z-index: 45; background: var(--raised, var(--surface)); border: 1px solid var(--rule-strong); border-radius: 10px; box-shadow: var(--float); padding: 10px 12px 12px; }
+.color-menu .hd { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; max-width: 168px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.color-menu .sw { display: grid; grid-template-columns: repeat(4, 30px); gap: 8px; }
+.color-menu .sw button { position: relative; width: 30px; height: 30px; border-radius: 50%; background: var(--c); border: 0; }
+.color-menu .sw button:hover { transform: scale(1.08); }
+.color-menu .sw button.on { box-shadow: 0 0 0 2px var(--raised, var(--surface)), 0 0 0 4px var(--ink); }
+.color-menu .sw button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.color-menu .sw em { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: rgba(255, 255, 255, .85); }
 #planv .mode-top { max-width: 1100px; }
 #planv.cal-mode .st-wrap { max-width: 1060px; }
 .cal-legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 14px; }

@@ -96,6 +96,23 @@ function esc(s) { const d = document.createElement("div"); d.textContent = s ?? 
 // "A · B · C" 대신 구분선으로 나눈 메타 정보
 const meta = parts => `<span class="meta">${parts.filter(Boolean).map(p => `<span>${esc(p)}</span>`).join("")}</span>`;
 
+/* ── 과목 색: 서버가 과목마다 고정한 번호(data/subject_colors.json) → --s0~--s7. 사이드바 우클릭으로 바꿈 ── */
+// 지워진 과목(기록에만 남은 것)은 회색
+const subjColor = name => { const s = state.subjects.find(x => x.name === name); return s ? `var(--s${s.color ?? 0})` : "var(--muted)"; };
+// 과목 색을 쓰는 요소에 붙이는 속성. 색을 바꾸면 paintSubject가 화면을 다시 그리지 않고 data-sc로 찾아 칠한다
+const subjAttr = name => name ? `data-sc="${esc(name)}" style="--c:${subjColor(name)}"` : "";
+const subjDot = name => name ? `<i class="sdot" ${subjAttr(name)}></i>` : "";
+const subjTag = name => `<span class="tag subj-tag" ${subjAttr(name)}><i class="sdot"></i>${esc(name)}</span>`;
+// 고정 요소(위쪽 과목 이름·스튜디오 과목·질문 창)의 색 점: 과목이 없으면 숨김
+function setDot(el, name) {
+  el.hidden = !name;
+  if (!name) return;
+  el.dataset.sc = name; el.style.setProperty("--c", subjColor(name));
+}
+function paintSubject(name) {
+  document.querySelectorAll("[data-sc]").forEach(el => { if (el.dataset.sc === name) el.style.setProperty("--c", subjColor(name)); });
+}
+
 // 답변에 그대로 둬도 되는 HTML 태그 (소문자만). <s>는 취소선보다 문장 시작 토큰으로 더 자주 나와서 뺀다
 const SAFE_TAGS = new Set("br hr sub sup b i u em strong mark small kbd code pre span div p ul ol li table thead tbody tr th td details summary blockquote a img del ins".split(" "));
 function md(text) {

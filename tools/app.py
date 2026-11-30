@@ -97,6 +97,7 @@ from srv_subjects import (  # noqa: E402
     app_state,
     recycle,
     save_order,
+    set_color,
     set_onedrive,
     subject_delete,
     subject_summary,
@@ -547,6 +548,15 @@ class Handler(BaseHTTPRequestHandler):
         save_order(json.loads(self._body())["order"])
         return self._json({"ok": True})
 
+    def _post_subject_color(self, url):
+        """/api/subject/color — 과목 색 바꾸기 (사이드바 과목 우클릭)"""
+        data = json.loads(self._body())
+        try:
+            set_color(data["name"], int(data["color"]))
+        except (KeyError, TypeError, ValueError):
+            return self._json({"error": "잘못된 색이에요"}, 400)
+        return self._json({"ok": True})
+
     def _post_subject_summary(self, url):
         """/api/subject/summary"""
         return self._json(subject_summary(safe_name(json.loads(self._body())["name"])))
@@ -952,6 +962,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/quizzes/delete": _post_quizzes_delete,
         "/api/reviews/delete": _post_quizzes_delete,
         "/api/subject/order": _post_subject_order,
+        "/api/subject/color": _post_subject_color,
         "/api/subject/summary": _post_subject_summary,
         "/api/subject/delete": _post_subject_delete,
         "/api/open-file": _post_open_file,

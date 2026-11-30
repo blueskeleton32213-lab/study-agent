@@ -105,6 +105,44 @@ async function moveSubject(moving, target, before) {
   catch (e) { toast("순서를 저장하지 못했어요: " + e.message); loadState(); }
 }
 
+/* ── 과목 색 바꾸기: 사이드바 과목 우클릭(또는 메뉴 키) → 8가지 색 ── */
+function closeColorMenu() {
+  const m = $("#colorMenu"); if (!m) return;
+  m.remove(); document.removeEventListener("keydown", colorMenuKey, true); document.removeEventListener("pointerdown", colorMenuOutside, true);
+}
+function colorMenuKey(e) { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeColorMenu(); } }  // 다른 창까지 닫지 않게
+function colorMenuOutside(e) { if (!e.target.closest("#colorMenu")) closeColorMenu(); }
+function openColorMenu(name, anchor, e) {
+  closeColorMenu();
+  const s = state.subjects.find(x => x.name === name); if (!s) return;
+  const users = c => state.subjects.filter(x => x.color === c && x.name !== name).map(x => x.name);
+  const m = document.createElement("div");
+  m.id = "colorMenu"; m.className = "color-menu"; m.setAttribute("role", "menu");
+  m.innerHTML = `<div class="hd">${esc(name)} 색</div><div class="sw">${[...Array(8).keys()].map(c => {
+    const u = users(c);
+    return `<button role="menuitemradio" aria-checked="${s.color === c}" data-c="${c}" style="--c:var(--s${c})"
+      title="${u.length ? `${esc(u.join(", "))}도 쓰는 색` : "아무 과목도 안 쓰는 색"}"${s.color === c ? ' class="on"' : ""}>${u.length ? "<em></em>" : ""}</button>`;
+  }).join("")}</div>`;
+  document.body.append(m);
+  // 우클릭한 자리(키보드로 열면 과목 줄 오른쪽)에, 화면 밖으로 나가지 않게
+  const r = anchor.getBoundingClientRect(), x = e.clientX || r.right, y = e.clientY || r.top;
+  m.style.left = Math.min(x, innerWidth - m.offsetWidth - 8) + "px";
+  m.style.top = Math.min(y, innerHeight - m.offsetHeight - 8) + "px";
+  m.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { closeColorMenu(); setSubjectColor(name, +b.dataset.c); });
+  (m.querySelector(".on") || m.querySelector("button")).focus();
+  document.addEventListener("keydown", colorMenuKey, true);
+  document.addEventListener("pointerdown", colorMenuOutside, true);
+}
+async function setSubjectColor(name, color) {
+  const s = state.subjects.find(x => x.name === name); if (!s || s.color === color) return;
+  const old = s.color;
+  s.color = color; paintSubject(name);  // 화면을 다시 그리지 않고 그 과목 색만 바꿈
+  try {
+    const r = await (await api("/api/subject/color", { method: "POST", body: JSON.stringify({ name, color }) })).json();
+    if (r.error) throw new Error(r.error);
+  } catch (err) { s.color = old; paintSubject(name); toast("색을 저장하지 못했어요: " + err.message); }
+}
+
 /* ── 낮·밤 모드 ── */
 /* ── 사이드바 접기 (아이콘만 남는 얇은 막대) ── */
 function applySide(collapsed) {
@@ -158,7 +196,8 @@ function renderSide() {
     const row = document.createElement("div"); row.className = "subj-row";
     const el = document.createElement("button");
     el.className = "subj" + (s.name === current ? " on" : "") + (!s.files.length ? " no-files" : "");
-    el.innerHTML = `<span class="nm"></span>${s.due ? `<span class="due" title="오늘 복습할 카드">${s.due}</span>` : ""}<span class="n" title="자료 수">${s.files.length}</span>`;
+    el.innerHTML = `${subjDot(s.name)}<span class="nm"></span>`
+      + `${s.due ? `<span class="due" title="오늘 복습할 카드">${s.due}</span>` : ""}<span class="n" title="자료 수">${s.files.length}</span>`;
     el.querySelector(".nm").textContent = s.name;
     el.title = `${s.name}\n자료 ${s.files.length}개, 복습 카드 ${s.cards}장\n클릭하면 자료 목록이 펼쳐져요`;
     el.setAttribute("aria-expanded", expanded === s.name);
@@ -187,6 +226,7 @@ function renderSide() {
         if (moving !== s.name) moveSubject(moving, s.name, before);
       } else if (e.dataTransfer.files.length) upload(s.name, [...e.dataTransfer.files]);
     };
+    el.oncontextmenu = e => { e.preventDefault(); openColorMenu(s.name, el, e); };  // 우클릭: 과목 색 바꾸기
     el.onkeydown = e => {
       if (!e.altKey || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
       e.preventDefault();
@@ -210,7 +250,7 @@ function renderSide() {
   }
   const sel = $("#subjSelect"); sel.innerHTML = "";
   for (const s of state.subjects) { const o = document.createElement("option"); o.value = s.name; o.textContent = s.name; o.selected = s.name === current; sel.append(o); }
-  $("#curName").textContent = current ?? "과목 없음";
+  $("#curName").textContent = current ?? "과목 없음"; setDot($("#curDot"), current);
   $("#aiName").textContent = state.ai || "";
   setSyncBtn(state.onedrive);
   $("#curMeta").textContent = cur ? (cur.weak.length ? `약한 주제: ${cur.weak.map(w => w[0]).join(", ")}` : `자료 ${cur.files.length}개`) : "왼쪽 + 버튼으로 과목을 만들어 주세요";

@@ -143,13 +143,14 @@ function renderQuizList() {
   if (ql.subj !== "" && !count.has(ql.subj)) ql.subj = "";
   const chips = all.length && subs.length > 1 ? `<div class="chips" role="group" aria-label="과목으로 거르기">
       <button class="chip-btn${ql.subj === "" ? " on" : ""}" data-s="">전체<span class="c">${all.length}</span></button>
-      ${subs.map((s, i) => `<button class="chip-btn${ql.subj === s ? " on" : ""}" data-k="${i}">${esc(s ?? "과목 없음")}<span class="c">${count.get(s)}</span></button>`).join("")}
+      ${subs.map((s, i) => `<button class="chip-btn${ql.subj === s ? " on" : ""}"
+        data-k="${i}">${subjDot(s)}${esc(s ?? "과목 없음")}<span class="c">${count.get(s)}</span></button>`).join("")}
     </div>` : "";
   const list = all.filter(r => ql.subj === "" || (r.subject ?? null) === ql.subj);
   const groups = new Map();
   for (const r of list) { const g = chatGroup(r.updated); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); }
   const gen = qz?.phase === "gen" ? `<div class="chat-group"><div class="st-h">만드는 중</div><div class="chat-list">
-      <div class="chat-row" id="qlGen" role="button" tabindex="0" title="눌러서 진행 상황을 봐요">
+      <div class="chat-row" id="qlGen" ${subjAttr(qz.cfg.subject)} role="button" tabindex="0" title="눌러서 진행 상황을 봐요">
         <span class="ic">${icon("quiz")}</span>
         <span class="tx"><b>${esc(qz.cfg.subject)} · ${esc(qz.cfg.scope || "전체 범위")}</b>${meta([qz.cfg.level + " 난이도", `${qz.cfg.n}문제`])}</span>
         <span class="when"><span class="typing">만드는 중</span></span></div></div></div>` : "";
@@ -158,7 +159,7 @@ function renderQuizList() {
   $("#qzStage").innerHTML = `<div class="st-wrap">${chips}${gen}${!all.length && !gen
       ? '<div class="blank">아직 만든 퀴즈가 없어요. 오른쪽 위 <b>새 퀴즈</b>로 만들면 여기에 기록돼요.</div>'
       : [...groups].map(([g, rs]) => `<div class="chat-group"><div class="st-h">${g}</div><div class="chat-list">${rs.map(r => `
-        <div class="chat-row" data-id="${r.id}" role="button" tabindex="0" title="${r.done ? "눌러서 결과와 해설을 다시 봐요" : "눌러서 이어 풀어요"}">
+        <div class="chat-row" ${subjAttr(r.subject)} data-id="${r.id}" role="button" tabindex="0" title="${r.done ? "눌러서 결과와 해설을 다시 봐요" : "눌러서 이어 풀어요"}">
           <span class="ic">${icon(r.retry ? "review" : "quiz")}</span>
           <span class="tx"><b>${esc(r.title)}</b>${meta([r.subject, r.level && r.level + " 난이도", `${r.total}문제`, r.done && `${r.correct}개 맞힘`])}</span>
           <span class="when">${status(r)}</span>

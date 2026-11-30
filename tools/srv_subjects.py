@@ -31,6 +31,60 @@ def save_order(order: list[str]) -> None:
     ORDER_FILE.write_text(json.dumps([safe_name(n) for n in order], ensure_ascii=False), encoding="utf-8")
 
 
+COLOR_FILE = ROOT / "data" / "subject_colors.json"
+N_COLORS = 8  # 화면의 과목 색 --s0 ~ --s7 (css/windows.css)
+color_lock = threading.Lock()
+
+
+def load_colors() -> dict[str, int]:
+    try:
+        return {k: int(v) % N_COLORS for k, v in json.loads(COLOR_FILE.read_text(encoding="utf-8")).items()}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
+def save_colors(colors: dict[str, int]) -> None:
+    COLOR_FILE.parent.mkdir(parents=True, exist_ok=True)
+    COLOR_FILE.write_text(json.dumps(colors, ensure_ascii=False), encoding="utf-8")
+
+
+def assign_colors(names: list[str]) -> dict[str, int]:
+    """과목마다 색 번호(0~7)를 고정한다. 순서를 바꿔도 색은 그대로.
+    처음 보는 과목은 지금 순서 자리의 색(예전엔 순서대로 칠했으니 달력 색이 그대로 남음)이 비어 있으면 그 색, 아니면 가장 덜 쓴 색."""
+    with color_lock:
+        colors = load_colors()
+        changed = False
+        for i, name in enumerate(names):
+            if name in colors:
+                continue
+            used = [colors[n] for n in names if n in colors]
+            want = i % N_COLORS
+            if want in used:
+                want = min(range(N_COLORS), key=lambda c: (used.count(c), c))
+            colors[name] = want
+            changed = True
+        if changed:
+            save_colors(colors)
+        return colors
+
+
+def set_color(name: str, color: int) -> None:
+    """사이드바 과목 우클릭 → 색 고르기"""
+    if not 0 <= color < N_COLORS:
+        raise ValueError("잘못된 색이에요")
+    with color_lock:
+        colors = load_colors()
+        colors[safe_name(name)] = color
+        save_colors(colors)
+
+
+def forget_color(name: str) -> None:
+    with color_lock:
+        colors = load_colors()
+        if colors.pop(name, None) is not None:
+            save_colors(colors)
+
+
 syncing = {"on": False}
 
 
@@ -59,11 +113,13 @@ def app_state() -> dict:
     subjects = []
     names = {p.name for p in MATERIALS.iterdir() if p.is_dir()} | set(stats)
     order = {n: i for i, n in enumerate(load_order())}  # 사용자가 정한 순서, 새 과목은 뒤에 이름순
-    for name in sorted(names, key=lambda n: (order.get(n, len(order)), n)):
+    ordered = sorted(names, key=lambda n: (order.get(n, len(order)), n))
+    colors = assign_colors(ordered)
+    for name in ordered:
         folder = MATERIALS / name
         files = sorted(f.name for f in folder.rglob("*") if f.suffix.lower() in ALLOWED_EXT) if folder.exists() else []
         s = stats.get(name, {})
-        subjects.append({"name": name, "files": files, "cards": s.get("카드수", 0),
+        subjects.append({"name": name, "color": colors[name], "files": files, "cards": s.get("카드수", 0),
                          "due": s.get("오늘복습", 0), "weak": s.get("자주틀린주제", [])[:3]})
     return {"subjects": subjects, "due": sum(s["due"] for s in subjects), "syncing": is_syncing,
             "ai": engines.current_name(), "onedrive": onedrive_sync.enabled(), "codeSync": take_code_sync()}
@@ -166,6 +222,7 @@ def subject_delete(name: str) -> dict:
             srs.save([c for c in cards if c["subject"] != name])
     for key in ("cache_hd", "cache_pages"):
         shutil.rmtree(d[key], ignore_errors=True)
+    forget_color(name)  # 같은 이름으로 다시 만들면 그때 빈 색을 새로 고름
     return {"ok": True, "cards": len(gone)}
 
 # ───────────────────────── 자료 폴더 ↔ 추출 텍스트 맞추기 ─────────────────────────

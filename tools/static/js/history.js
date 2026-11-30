@@ -62,7 +62,8 @@ function renderChats() {
   if (hv.subj !== "" && !count.has(hv.subj)) hv.subj = "";
   const chips = hv.chats.length ? `<div class="chips" role="group" aria-label="과목으로 거르기">
       <button class="chip-btn${hv.subj === "" ? " on" : ""}" data-s="">전체<span class="c">${hv.chats.length}</span></button>
-      ${subs.map((s, i) => `<button class="chip-btn${hv.subj === s ? " on" : ""}" data-k="${i}" title="${esc(s ?? "과목 정보가 없는 대화")}">${esc(s ?? "과목 없음")}${s !== null && !order.includes(s) ? " (삭제됨)" : ""}<span class="c">${count.get(s)}</span></button>`).join("")}
+      ${subs.map((s, i) => `<button class="chip-btn${hv.subj === s ? " on" : ""}" data-k="${i}"
+        title="${esc(s ?? "과목 정보가 없는 대화")}">${subjDot(s)}${esc(s ?? "과목 없음")}${s !== null && !order.includes(s) ? " (삭제됨)" : ""}<span class="c">${count.get(s)}</span></button>`).join("")}
     </div>` : "";
   const list = hv.chats.filter(c => (hv.subj === "" || (c.subject ?? null) === hv.subj) &&
     (!q || c.title.toLowerCase().includes(q) || (c.search || "").toLowerCase().includes(q)));
@@ -74,7 +75,8 @@ function renderChats() {
                              : '<div class="blank">아직 저장된 대화가 없어요. 질문하기에서 대화를 시작하면 자동으로 기록돼요.</div>')
       : !list.length ? `<div class="blank">${q ? `${esc(where)}"${esc(hv.q)}"에 맞는 대화가 없어요.` : `${esc(where)}나눈 대화가 없어요.`}</div>`
       : [...groups].map(([g, cs]) => `<div class="chat-group"><div class="st-h">${g}</div><div class="chat-list">${cs.map(c => `
-        <div class="chat-row${c.id === (hv.kind === "asks" ? aw.id : chatId) ? " current" : ""}" data-id="${c.id}" role="button" tabindex="0" title="${hv.kind === "asks" ? "눌러서 질문 창에서 이어가요" : "눌러서 이 대화를 열어요"}">
+        <div class="chat-row${c.id === (hv.kind === "asks" ? aw.id : chatId) ? " current" : ""}" ${subjAttr(c.subject)}
+          data-id="${c.id}" role="button" tabindex="0" title="${hv.kind === "asks" ? "눌러서 질문 창에서 이어가요" : "눌러서 이 대화를 열어요"}">
           <span class="ic">${icon(hv.kind === "asks" ? "ask" : "chat")}</span>
           <span class="tx"><b>${esc(c.title)}</b>${meta([c.subject, c.scope, `메시지 ${c.count}개`])}</span>
           <span class="when">${esc(chatWhen(c.updated))}</span>

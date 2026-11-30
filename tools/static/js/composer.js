@@ -227,6 +227,7 @@ function askPick(range, scope, text, cites) {
 function awScroll() { const b = $("#awBody"); b.scrollTop = b.scrollHeight; }
 function awRender() {
   if (!aw.items && !aw.quote) $("#awBody").innerHTML = '<div class="aw-empty">퀴즈·정리 자료·답변에서 문장을 드래그하고<br>「이 부분 물어보기」를 누르면 여기서 물어볼 수 있어요.</div>';
+  setDot($("#awDot"), aw.subject);
   $("#awSub").textContent = aw.scope?.label || (aw.quote ? `${aw.quote.where}에서` : "");
   $("#awSub").title = aw.scope ? `이 창은 ${aw.scope.label}에 대한 질문만 받아요` : "";
 }

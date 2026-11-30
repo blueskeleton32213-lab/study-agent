@@ -48,7 +48,7 @@
 
 <main>
   <header>
-    <div class="title"><span id="curName"></span><span id="curMeta"></span></div>
+    <div class="title"><i class="sdot" id="curDot" hidden></i><span id="curName"></span><span id="curMeta"></span></div>
     <select id="subjSelect" title="과목"></select>
     <button class="icon-btn theme-btn theme-m" id="themeBtnM"></button>
     <button class="btn ghost" data-act="new" title="대화 기록을 지우고 새로 시작해요"><span data-i="plus"></span><span class="lbl">새 대화</span></button>
@@ -77,7 +77,7 @@
     <div class="mode-top">
       <button class="icon-btn" id="stExit" title="목록으로 (Esc)" hidden></button>
       <span class="st-top-title" id="stHead">스튜디오</span>
-      <select id="stSubj" title="과목"></select>
+      <i class="sdot" id="stDot"></i><select id="stSubj" title="과목"></select>
       <span class="st-sp"></span>
       <div id="stFind" hidden role="search">
       <input id="stFindQ" type="text" placeholder="자료에서 찾기" aria-label="정리 자료에서 찾기" autocomplete="off" spellcheck="false">
@@ -165,7 +165,7 @@
 <div id="citePop" hidden></div>
 <section id="askWin" hidden aria-label="질문 창">
   <div class="aw-head" id="awHead" title="끌어서 옮길 수 있어요">
-    <span data-i="ask"></span><span class="aw-title">질문 창</span><span class="aw-sub" id="awSub"></span>
+    <span data-i="ask"></span><span class="aw-title">질문 창</span><i class="sdot" id="awDot" hidden></i><span class="aw-sub" id="awSub"></span>
     <button class="aw-new" id="awNew" title="지금 대화는 저장하고 새 대화를 시작해요"><span data-i="plus"></span>새 대화</button>
     <button class="icon-btn" id="awClose" title="닫기 (Esc)"><span data-i="close"></span></button>
   </div>

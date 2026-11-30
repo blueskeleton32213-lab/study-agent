@@ -237,7 +237,6 @@ async function deletePlan(subject) {
   if (pv.mode === "cal") loadCalendar();
   toast(`${subject} 계획을 지웠어요`);
 }
-const subjColor = name => { const i = state.subjects.findIndex(s => s.name === name); return `var(--s${(i < 0 ? 0 : i) % 8})`; };
 // 달력 칸에 들어갈 짧은 이름: 파일 이름에서 강의 번호만 (Lecture11, 11주차, Week 3 튜토 …), 없으면 파일 이름
 const shortFile = f => {
   const m = stem(f).match(/\d+\s*주차|week\s*_?\d+|lecture\s*_?\d+|\d+\s*강|ch(?:apter)?\s*\.?\s*\d+|챕터\s*\d+/i);
@@ -266,7 +265,8 @@ function renderCalendar() {
   const subs = state.subjects.filter(s => s.files.length);
   const without = subs.filter(s => !c.plans.some(p => p.subject === s.name));
   const legend = `<div class="cal-legend" role="group" aria-label="과목">
-    ${c.plans.map(p => `<button class="cal-chip${c.only === p.subject ? " on" : c.only ? " off" : ""}" data-only="${esc(p.subject)}" style="--c:${subjColor(p.subject)}" title="눌러서 이 과목만 보기 (다시 누르면 전체)">
+    ${c.plans.map(p => `<button class="cal-chip${c.only === p.subject ? " on" : c.only ? " off" : ""}" data-only="${esc(p.subject)}"
+      ${subjAttr(p.subject)} title="눌러서 이 과목만 보기 (다시 누르면 전체)">
       <i></i><b>${esc(p.subject)}</b>
       ${p.dday ? `D-${p.dday}` : "D-day"} · ${Math.round(p.progress.done / Math.max(p.progress.total, 1) * 100)}%${p.need ? ` · 하루 ${mins(p.need)}` : ""}</button>
       ${c.only === p.subject ? planActs(p.subject) : ""}`).join("")}
@@ -300,13 +300,14 @@ function renderCalendar() {
   for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
     const iso = isoDay(d), m = byDay.get(iso) || new Map();
     const lines = [];
-    for (const sub of exams.get(iso) || []) lines.push(`<span class="cal-line exam" style="--c:${subjColor(sub)}"><i></i><span>${esc(sub)} 시험</span></span>`);
+    for (const sub of exams.get(iso) || []) lines.push(`<span class="cal-line exam" ${subjAttr(sub)}><i></i><span>${esc(sub)} 시험</span></span>`);
     let left = 0;
     for (const [sub, ts] of m) {
       const undone = ts.filter(t => !t.done);
       left += undone.reduce((a, t) => a + t.min, 0);
       const first = undone[0] || ts[0];
-      lines.push(`<span class="cal-line${undone.length ? "" : " done"}" style="--c:${subjColor(sub)}" title="${esc(sub)}: ${esc(ts.map(taskShort).join(", "))}"><i></i><span>${esc(taskShort(first))}</span>${ts.length > 1 ? `<em>+${ts.length - 1}</em>` : ""}</span>`);
+      lines.push(`<span class="cal-line${undone.length ? "" : " done"}" ${subjAttr(sub)}
+        title="${esc(sub)}: ${esc(ts.map(taskShort).join(", "))}"><i></i><span>${esc(taskShort(first))}</span>${ts.length > 1 ? `<em>+${ts.length - 1}</em>` : ""}</span>`);
     }
     const first = d.getDate() === 1 || iso === isoDay(start);
     cells += `<button class="cal-cell${iso === todayIso ? " today" : ""}${iso < todayIso ? " past" : ""}${iso === c.sel ? " sel" : ""}" data-d="${iso}">
@@ -326,7 +327,7 @@ function renderCalendar() {
     const folded = calFolds().includes(p.subject), undone = ts.filter(t => !t.done).length;
     const tag = isExam ? '<span class="pv-tag rv">시험 날</span>' : review ? '<span class="pv-tag rv">시험 직전 정리</span>' : "";
     const left = ts.length ? ` · ${undone ? `${undone}칸 남음` : "다 했어요"}` : "";
-    return `<div class="cal-sub${folded ? " folded" : ""}" style="--c:${subjColor(p.subject)}">
+    return `<div class="cal-sub${folded ? " folded" : ""}" ${subjAttr(p.subject)}>
       ${ts.length ? `<div class="hd" data-fold="${esc(p.subject)}" role="button" tabindex="0" aria-expanded="${!folded}" title="눌러서 접기·펴기">
         <span class="fold">${icon("down", 15)}</span>` : '<div class="hd">'}<i></i>${esc(p.subject)}${tag}
         <span class="meta">${p.dday ? `D-${p.dday}` : "D-day"}${left}</span>
@@ -401,8 +402,8 @@ async function loadTodayPlans() {
     const tasks = [...p.today.filter(t => !t.done), ...(card ? [card] : [])];
     tasks.forEach(t => { t._subj = p.subject; all.push(t); });
     const done = p.today.filter(t => t.done).length;
-    return `<div class="today-plan">
-      <div class="hd"><b>${esc(p.subject)}</b><span class="pv-tag">${p.dday ? `D-${p.dday}` : "D-day"}</span>
+    return `<div class="today-plan" ${subjAttr(p.subject)}>
+      <div class="hd"><i class="sdot"></i><b>${esc(p.subject)}</b><span class="pv-tag">${p.dday ? `D-${p.dday}` : "D-day"}</span>
         ${meta([p.today.length ? `오늘 ${done}/${p.today.length}칸` : "오늘은 쉬는 날", `전체 ${Math.round(p.progress.done / Math.max(p.progress.total, 1) * 100)}%`])}
         <button class="btn ghost" data-open="${esc(p.subject)}">캘린더</button></div>
       ${p.notice ? `<div class="pv-note info">${esc(p.notice)}</div>` : ""}

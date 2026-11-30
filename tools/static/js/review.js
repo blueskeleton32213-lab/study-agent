@@ -91,7 +91,8 @@ function renderReviewList() {
   if (rl.subj !== "" && !count.has(rl.subj)) rl.subj = "";
   const chips = subs.length > 1 ? `<div class="chips" role="group" aria-label="과목으로 거르기">
       <button class="chip-btn${rl.subj === "" ? " on" : ""}" data-s="">전체<span class="c">${all.length}</span></button>
-      ${subs.map((s, i) => `<button class="chip-btn${rl.subj === s ? " on" : ""}" data-k="${i}">${esc(s ?? "전체 과목")}<span class="c">${count.get(s)}</span></button>`).join("")}
+      ${subs.map((s, i) => `<button class="chip-btn${rl.subj === s ? " on" : ""}"
+        data-k="${i}">${subjDot(s)}${esc(s ?? "전체 과목")}<span class="c">${count.get(s)}</span></button>`).join("")}
     </div>` : "";
   const list = all.filter(r => rl.subj === "" || (r.scope ?? null) === rl.subj);
   const groups = new Map();
@@ -104,7 +105,7 @@ function renderReviewList() {
   $("#rvStage").innerHTML = `<div class="st-wrap">${top}${chips}${!all.length
       ? '<div class="blank">아직 복습 기록이 없어요. 복습을 하면 어떤 카드를 어떻게 매겼는지 여기에 남아요.</div>'
       : [...groups].map(([g, rs]) => `<div class="chat-group"><div class="st-h">${g}</div><div class="chat-list">${rs.map(r => `
-        <div class="chat-row" data-id="${r.id}" role="button" tabindex="0" title="눌러서 매긴 카드를 다시 봐요">
+        <div class="chat-row" ${subjAttr(r.scope)} data-id="${r.id}" role="button" tabindex="0" title="눌러서 매긴 카드를 다시 봐요">
           <span class="ic">${icon("review")}</span>
           <span class="tx"><b>${esc(r.title)}</b>${meta([`${r.count}장 복습`, r.counts.again && `다시 ${r.counts.again}`, r.counts.hard && `어려움 ${r.counts.hard}`, !r.done && `${r.total}장 중 중간에 멈춤`])}</span>
           <span class="when">${miniDist(r.counts)}${esc(chatWhen(r.updated))}</span>
@@ -137,7 +138,7 @@ function renderReviewRecord() {
   if (rl.peek !== null) {  // 카드 하나 다시 보기
     const it = items[rl.peek];
     $("#rvStage").innerHTML = `<div class="sheet">
-        <div class="tags"><span class="tag">${esc(it.subject)}</span>${it.topic ? `<span class="tag">${esc(it.topic)}</span>` : ""}<span class="tag">내가 매긴 것: ${RV_LABEL[it.button]}</span>${it.interval ? `<span class="tag">다음 복습 ${fmtDays(it.interval)}</span>` : ""}</div>
+        <div class="tags">${subjTag(it.subject)}${it.topic ? `<span class="tag">${esc(it.topic)}</span>` : ""}<span class="tag">내가 매긴 것: ${RV_LABEL[it.button]}</span>${it.interval ? `<span class="tag">다음 복습 ${fmtDays(it.interval)}</span>` : ""}</div>
         <div class="q-text bubble md">${md(it.question)}</div>
         <div class="answer-sec bubble md">${md(it.answer)}</div>
         <div class="src cite-src">출처 ${linkCites(esc(it.source))}</div></div>`;
@@ -197,7 +198,7 @@ function renderReview() {
   const { card, repeat } = rv.queue[0];
   stage.innerHTML = `<div class="sheet">
       <div class="tags">${rv.practice ? '<span class="tag again">다시 보기</span>' : repeat ? '<span class="tag again">한 번 더</span>' : ""}
-        <span class="tag">${esc(card.subject)}</span>${card.topic ? `<span class="tag">${esc(card.topic)}</span>` : ""}
+        ${subjTag(card.subject)}${card.topic ? `<span class="tag">${esc(card.topic)}</span>` : ""}
         ${card.lapses ? `<span class="tag">${card.lapses}번 틀림</span>` : ""}</div>
       <div class="q-text bubble md">${md(card.question)}</div>
       ${rv.revealed ? `<div class="answer-sec bubble md">${md(card.answer)}</div>
