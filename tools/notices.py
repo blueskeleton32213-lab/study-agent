@@ -8,6 +8,8 @@
      - data/styles/<과목>.notice.txt  → 시험 스타일 퀴즈·기출 유형 분석이 '공지에서 나온 시험 정보'로 읽는다
      - data/notices/<과목>.md         → 튜터가 Grep으로 찾는 공지 원문 (시험 범위·일정 질문의 출처)
   4. 계획표가 있으면 그 계획의 시험(날짜가 가장 가까운 중간·기말)이 공지와 다르면 시험 날짜를 바꾸고 다시 나눈 뒤 알린다
+  5. 강의계획서+공지로 파일별 주차·시험 범위·자료 비중을 맞추고(scope), 계획이 없는 과목은 그 날짜·범위로 계획을 자동으로 만든다
+     (auto_plan, 같은 시험은 한 번만 — 지우면 다시 안 만듦). iClass 자료 받기가 끝난 뒤에도 앱이 한 번 부른다
 
     python tools/notices.py check [--force]   # 위 1~4 (보통은 앱이 부름)
     python tools/notices.py show <과목>        # 과목의 시험 정보 (공지에서 뽑은 것)
@@ -326,6 +328,41 @@ def scope_notice(subject: str) -> str:
     return msg
 
 
+AUTOPLAN = SCOPES / "_autoplan.json"  # {과목: 자동으로 계획을 만들어 준 시험 날짜} — 같은 시험은 한 번만 (지웠으면 다시 안 만듦)
+
+
+def auto_plan(subject: str) -> str:
+    """처음 쓰는 사람이 과목마다 계획을 짜지 않아도 되게: 계획이 없거나(지난 시험 계획뿐이거나) 하면
+    공지에서 나온 다음 중간·기말 날짜와 강의계획서·공지로 맞춘 범위 안 자료로 계획을 만든다. 만들었으면 알릴 말"""
+    sc = plan.scope_of(subject)
+    date, now = sc.get("date") or "", plan.today().isoformat()
+    if not date or date <= now:
+        return ""
+    pl = plan.load(subject)
+    if pl and pl["exam"] >= now:  # 이번 시험 계획이 이미 있으면 (직접 짠 것 포함) 건드리지 않는다
+        return ""
+    made = read_json(AUTOPLAN, {})
+    if made.get(subject) == date:
+        return ""
+    files = [c["file"] for c in plan.candidates(subject) if c["inRange"]]
+    if not files:
+        return ""
+    try:
+        plan.make(subject, date, files, None, [])
+    except (ValueError, OSError, KeyError) as exc:  # 공부할 날이 없는 경우 등 — 한 과목 실패로 다른 과목을 멈추지 않게
+        print(f"[{subject}] 계획 자동으로 만들기 실패: {exc}", file=sys.stderr)
+        return ""
+    made[subject] = date
+    SCOPES.mkdir(parents=True, exist_ok=True)
+    AUTOPLAN.write_text(json.dumps(made, ensure_ascii=False, indent=1), encoding="utf-8")
+    msg = (f"iClass 공지·강의계획서로 {sc.get('exam') or '시험'}({md_date(date)}) 계획을 자동으로 만들었어요"
+           f" — 범위 {sc.get('range') or '전체'}, 자료 {len(files)}개. 다르면 '다시 짜기'로 고쳐 주세요")
+    pl = plan.load(subject)
+    plan.set_notice(pl, msg)
+    plan.save(pl)
+    return msg
+
+
 _lock = threading.Lock()
 
 
@@ -357,6 +394,7 @@ def check(force: bool = False) -> dict:
                     msg = " · ".join(m for m in (msg, scope_notice(subj)) if m)
             except (RuntimeError, TimeoutError, OSError, ValueError) as exc:
                 print(f"[{subj}] 시험 범위 맞추기 실패 (다음에 다시): {exc}", file=sys.stderr)
+            msg = " · ".join(m for m in (msg, auto_plan(subj)) if m)
             if msg:
                 changed.append(subj)
                 msgs.append(f"{subj}: {msg}")

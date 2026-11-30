@@ -151,6 +151,17 @@ def iclass_keepalive() -> None:
             iclass_lock.release()
 
 
+def after_iclass_sync(send, got: dict, blocked: list) -> None:
+    """받기가 끝나면: 받은 자료를 텍스트로 추출하고 결과를 알린 뒤,
+    공지·강의계획서로 시험 날짜·범위를 맞추고 계획이 없는 과목은 자동으로 만든다 (처음 쓰는 사람용, 뒤에서 1~2분)"""
+    if got:
+        send({"type": "line", "text": "받은 자료를 읽는 중 (텍스트 추출)…"})
+        with sync_lock:
+            run_tool("extract.py")
+    send({"type": "result", "got": got, "blocked": blocked})
+    threading.Thread(target=notices.check, kwargs={"force": True}, daemon=True).start()
+
+
 def stop_iclass() -> None:
     proc = iclass_proc
     if proc and proc.poll() is None:
@@ -690,11 +701,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif code != 0:
                     send({"type": "error", "message": "iClass에서 받다가 문제가 생겼어요 (위 기록 참고)"})
                 else:
-                    if got:
-                        send({"type": "line", "text": "받은 자료를 읽는 중 (텍스트 추출)…"})
-                        with sync_lock:
-                            run_tool("extract.py")
-                    send({"type": "result", "got": got, "blocked": blocked})
+                    after_iclass_sync(send, got, blocked)
             except Exception as exc:
                 send({"type": "error", "message": f"iClass 받기 실패: {exc}"})
             finally:
