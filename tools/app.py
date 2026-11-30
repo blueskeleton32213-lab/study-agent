@@ -90,6 +90,7 @@ from srv_studio import (  # noqa: E402
     studio_list,
     studio_path,
     studio_prompt,
+    studio_rename,
     studio_save,
 )
 from srv_subjects import (  # noqa: E402
@@ -431,6 +432,11 @@ class Handler(BaseHTTPRequestHandler):
         """/api/studio/delete"""
         recycle([studio_path(json.loads(self._body())["path"])])
         return self._json({"ok": True})
+
+    def _post_studio_rename(self, url):
+        """/api/studio/rename"""
+        data = json.loads(self._body())
+        return self._json({"ok": True, "title": studio_rename(data["path"], str(data["title"]))})
 
     def _post_quiz_grade(self, url):
         """/api/quiz/grade"""
@@ -921,6 +927,7 @@ class Handler(BaseHTTPRequestHandler):
         "/api/quiz/generate": _post_quiz_generate,
         "/api/studio/generate": _post_studio_generate,
         "/api/studio/delete": _post_studio_delete,
+        "/api/studio/rename": _post_studio_rename,
         "/api/quiz/grade": _post_quiz_grade,
         "/api/quiz/save": _post_quiz_save,
         "/api/card/delete": _post_card_delete,

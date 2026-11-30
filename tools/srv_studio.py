@@ -129,6 +129,22 @@ def studio_path(rel: str) -> Path:
     return p
 
 
+def studio_rename(rel: str, title: str) -> str:
+    """정리 자료 제목만 바꾼다 (머리말 title 줄). 본문·파일 이름은 그대로"""
+    p = studio_path(rel)
+    title = re.sub(r"\s+", " ", title).strip()[:80]
+    if not title:
+        raise ValueError("제목을 적어주세요")
+    text = p.read_text(encoding="utf-8")
+    head, sep, body = text.partition("\n---\n")
+    if not sep or not head.startswith("---"):
+        raise ValueError(f"자료 머리말을 읽을 수 없어요: {rel}")
+    lines = [ln for ln in head.splitlines() if not ln.startswith("title: ")]
+    lines.insert(1, f"title: {title}")
+    p.write_text("\n".join(lines) + sep + body, encoding="utf-8")
+    return title
+
+
 def studio_save(subject: str, kind: str, scope: str, title: str, markdown: str) -> str:
     folder = STUDIO / subject
     folder.mkdir(parents=True, exist_ok=True)

@@ -88,8 +88,10 @@ function renderStudio() {
       <div class="tpl-list">${Object.entries(ST_TYPES).map(([k, t]) => tplBtn(`data-k="${k}"`, t)).join("")}
         ${Object.entries(ST_CHAT).map(([k, t]) => tplBtn(`data-chat="${k}"`, t)).join("")}</div>
       <div class="st-h">저장된 자료 ${st.docs.length ? st.docs.length + "개" : ""}</div>
-      <div class="docs">${st.docs.length ? st.docs.map((d, i) => `<button class="doc-row" data-i="${i}"><span class="ic">${icon(typeOf(d).ic)}</span>
-          <span class="tx"><b>${esc(d.title)}</b>${meta([typeOf(d).name, d.scope || "전체 범위"])}</span><span class="when">${esc(d.created)}</span></button>`).join("")
+      <div class="docs">${st.docs.length ? st.docs.map((d, i) => `<div class="doc-row" data-i="${i}" role="button" tabindex="0"><span class="ic">${icon(typeOf(d).ic)}</span>
+          <span class="tx"><b>${esc(d.title)}</b>${meta([typeOf(d).name, d.scope || "전체 범위"])}</span><span class="when">${esc(d.created)}</span>
+          <span class="ops"><button class="icon-btn ren" title="제목 바꾸기" aria-label="제목 바꾸기">${icon("edit", 16)}</button>
+            <button class="icon-btn del" title="삭제" aria-label="삭제">${icon("trash", 16)}</button></span></div>`).join("")
         : `<div class="blank">아직 만든 자료가 없어요. 위에서 하나 골라 만들어 보세요.</div>`}</div></div>`;
     stage.querySelectorAll(".tpl[data-k]").forEach(b => b.onclick = () => askStudio(b.dataset.k));
     stage.querySelectorAll(".tpl[data-chat]").forEach(b => b.onclick = () => {
@@ -98,7 +100,13 @@ function renderStudio() {
       current = st.subject; store.set("subject", current); renderSide();
       ST_CHAT[b.dataset.chat].run(st.subject);
     });
-    stage.querySelectorAll(".doc-row").forEach(b => b.onclick = () => openDoc(st.docs[+b.dataset.i]));
+    stage.querySelectorAll(".doc-row").forEach(row => {
+      const d = st.docs[+row.dataset.i];
+      row.onclick = () => openDoc(d);
+      row.onkeydown = e => { if (e.key === "Enter" && e.target === row) openDoc(d); };
+      row.querySelector(".ren").onclick = e => { e.stopPropagation(); renameStudioDoc(d); };
+      row.querySelector(".del").onclick = e => { e.stopPropagation(); deleteStudioDoc(d); };
+    });
     const go = $("#stGenGo"); if (go) go.onclick = () => { st.view = "gen"; renderStudio(); };
   } else if (st.view === "gen") {
     if (!g) { st.view = "home"; return loadStudio(); }
@@ -115,7 +123,9 @@ function renderStudio() {
   } else if (st.view === "doc") {
     const d = st.doc;
     $("#stHead").textContent = "";
-    tools.innerHTML = `<button class="btn" id="stPrint" title="인쇄하거나 PDF로 저장해요">${icon("print", 16)}인쇄·PDF</button><button class="btn danger" id="stDel" title="이 자료를 지워요">${icon("trash", 16)}삭제</button>`;
+    tools.innerHTML = `<button class="btn" id="stPrint" title="인쇄하거나 PDF로 저장해요">${icon("print", 16)}인쇄·PDF</button>
+      <button class="btn" id="stRen" title="이 자료의 제목을 바꿔요">${icon("edit", 16)}제목 수정</button>
+      <button class="btn danger" id="stDel" title="이 자료를 지워요">${icon("trash", 16)}삭제</button>`;
     stage.innerHTML = `<div class="st-wrap"><article class="paper bubble md" id="stDoc">
       <h1 class="doc-title">${esc(d.title)}</h1>
       ${meta([typeOf(d).name, d.subject, d.scope || "전체 범위", d.created])}
@@ -127,15 +137,28 @@ function renderStudio() {
       window.addEventListener("afterprint", () => { document.title = old; }, { once: true });
       window.print();
     };
-    $("#stDel").onclick = async () => {
-      if (!await ask({ title: "정리 자료를 삭제할까요?", desc: `"${d.title}"을(를) 컴퓨터 휴지통으로 옮겨요. 휴지통에서 복원할 수 있어요.`, ok: "삭제", danger: true })) return;
-      try { await api("/api/studio/delete", { method: "POST", body: JSON.stringify({ path: d.path }) }); } catch (e) { return toast(e.message); }
-      st.view = "home"; loadStudio(); toast("삭제했어요");
-    };
+    $("#stRen").onclick = () => renameStudioDoc(d);
+    $("#stDel").onclick = () => deleteStudioDoc(d);
   }
   if (st.view !== "gen") stage.scrollTop = 0;
   if (st.view !== "doc") closeFind();
   else if (!$("#stFind").hidden) runFind();  // 다시 그린 본문(불러오기 끝남)에서 다시 찾기
+}
+async function deleteStudioDoc(d) {
+  if (!await ask({ title: "정리 자료를 삭제할까요?", desc: `"${d.title}"을(를) 컴퓨터 휴지통으로 옮겨요. 휴지통에서 복원할 수 있어요.`, ok: "삭제", danger: true })) return;
+  try { await api("/api/studio/delete", { method: "POST", body: JSON.stringify({ path: d.path }) }); } catch (e) { return toast(e.message); }
+  if (!st) return;
+  st.view = "home"; loadStudio(); toast("삭제했어요");
+}
+async function renameStudioDoc(d) {
+  const title = await ask({ title: "정리 자료 제목 바꾸기", label: "제목", value: d.title, ok: "바꾸기" });
+  if (!title || title === d.title) return;
+  let res;
+  try { res = await (await api("/api/studio/rename", { method: "POST", body: JSON.stringify({ path: d.path, title }) })).json(); } catch (e) { return toast(e.message); }
+  if (!st) return;
+  st.docs.forEach(x => { if (x.path === d.path) x.title = res.title; });
+  if (st.doc?.path === d.path) st.doc.title = res.title;
+  renderStudio(); toast("제목을 바꿨어요");
 }
 async function openDoc(d) {
   st.view = "doc"; st.doc = { ...d, markdown: "" }; renderStudio();

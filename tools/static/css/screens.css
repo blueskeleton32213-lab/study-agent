@@ -131,7 +131,11 @@ main.studio #chat, main.studio .composer { display: none; }
 .tpl b { font-size: 15px; font-weight: 650; }
 .tpl span { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .docs { border-top: 1px solid var(--rule); }
-.doc-row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 13px 6px 13px 2px; border-bottom: 1px solid var(--rule); text-align: left; }
+.doc-row { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; padding: 13px 6px 13px 2px; border-bottom: 1px solid var(--rule); text-align: left; cursor: pointer; }
+.doc-row .ops { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; gap: 2px; opacity: 0; }
+.doc-row:hover .ops, .doc-row:focus-within .ops { opacity: 1; }
+.doc-row:hover .when, .doc-row:focus-within .when { visibility: hidden; }
+.doc-row .ops .icon-btn.del:hover { color: var(--red); background: var(--red-soft); }
 .doc-row:hover .tx b { color: var(--pen); }
 .doc-row .ic { color: var(--muted); }
 .doc-row .tx { flex: 1; min-width: 0; }
