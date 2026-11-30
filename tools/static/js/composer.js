@@ -82,6 +82,24 @@ store.set("citesOn", false);
 const CITE_SCOPE = "#msgs .msg.bot, #stStage, #qzStage, #rvStage, #askWin .aw-bot";
 const CITE_BLOCK = "p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote, pre, .q-text, .choice, .src";
 const elOf = n => n?.nodeType === 1 ? n : n?.parentElement;
+// 드래그한 글: 화면에 그려진 수식(KaTeX)은 글자가 한 자씩 쪼개져 두 번 들어가므로 원래 LaTeX($...$)로 바꿔 읽는다
+function rangeText(range) {
+  const root = elOf(range.commonAncestorContainer);
+  if (!root?.querySelector(".katex") && !root?.closest(".katex")) return range.toString();
+  const done = new Set(); let out = "";
+  const w = document.createTreeWalker(root.closest(".katex-display, .katex") || root, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) {
+    if (!range.intersectsNode(n)) continue;
+    const k = n.parentElement.closest(".katex");
+    if (!k) { out += n.data.slice(n === range.startContainer ? range.startOffset : 0, n === range.endContainer ? range.endOffset : undefined); continue; }
+    if (done.has(k)) continue;
+    done.add(k);
+    const tex = k.querySelector("annotation")?.textContent;
+    out += tex ? (k.closest(".katex-display") ? `$$${tex}$$` : `$${tex}$`) : k.textContent;
+  }
+  return out;
+}
+const elText = el => { const r = document.createRange(); r.selectNodeContents(el); return rangeText(r); };
 function citesForRange(range, scope) {
   const all = [...scope.querySelectorAll("a.cite")];
   const found = new Set(all.filter(a => range.intersectsNode(a)));  // 선택 안에 들어 있는 출처
@@ -117,7 +135,7 @@ function showCitePop() {
       cites.map((a, i) => `<button class="cp-item" data-i="${i}">${esc(a.dataset.full || a.textContent)}</button>`).join("")
     : `<div class="cp-none">이 부분엔 출처가 달려 있지 않아요. 강의자료에 없는 보충 설명일 수 있어요.</div>`;
   citePop.insertAdjacentHTML("beforeend", `<button class="cp-ask">${icon("ask")}이 부분 물어보기</button>`);
-  const picked = askPick(range, scope, sel.toString(), cites);
+  const picked = askPick(range, scope, rangeText(range), cites);
   citePop.querySelector(".cp-ask").onclick = () => { hideCitePop(); getSelection().removeAllRanges(); openAsk(picked); };
   citePop.querySelectorAll(".cp-item").forEach(btn => btn.onclick = () => {
     const a = cites[+btn.dataset.i];
@@ -186,8 +204,8 @@ function askPick(range, scope, text, cites) {
     if (hs.length) parts.push(`소제목: ${hs.at(-1).textContent.trim()}`);
   }
   const qt = anc.closest(".sheet")?.querySelector(".q-text");  // 퀴즈·복습: 문제 전체
-  if (qt && !qt.contains(range.commonAncestorContainer)) parts.push(`문제: ${qt.textContent.replace(/\s+/g, " ").trim()}`);
-  const bt = block?.textContent.replace(/\s+/g, " ").trim();
+  if (qt && !qt.contains(range.commonAncestorContainer)) parts.push(`문제: ${elText(qt).replace(/\s+/g, " ").trim()}`);
+  const bt = block && elText(block).replace(/\s+/g, " ").trim();
   if (bt && bt !== text.replace(/\s+/g, " ").trim()) parts.push(`주변 문장: ${bt}`);
   const id = area?.id;
   // 왼쪽에서 고른 과목이 아니라, 드래그한 내용이 속한 과목을 기준으로 묻는다
