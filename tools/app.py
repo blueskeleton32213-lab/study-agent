@@ -131,6 +131,26 @@ def iclass_login(user: str, password: str) -> dict:
     return {"ok": r.returncode == 0, "message": out[-1] if out else "응답이 없어요"}
 
 
+ICLASS_KEEPALIVE = 25 * 60  # iClass는 한동안 접속이 없으면 세션을 끊는다 → 앱이 켜져 있는 동안 이 간격으로 한 번씩 접속
+
+
+def iclass_keepalive() -> None:
+    """앱이 켜져 있는 동안 iClass 세션이 안 끊기게. 저장되는 건 iClass 세션 쿠키(MoodleSession)뿐이라
+    끊기면 다시 들어갈 방법이 없다 (학교 SSO 쿠키는 이 로그인 방식에선 안 생김, 12/01 확인) → 안 끊기게 하는 게 전부.
+    로그인한 적이 없거나 자료를 받는 중이면 건너뛴다. 비밀번호는 쓰지 않는다."""
+    while True:
+        time.sleep(ICLASS_KEEPALIVE)
+        if not (ROOT / "local" / "iclass_state.json").exists() or not iclass_lock.acquire(blocking=False):
+            continue
+        try:
+            subprocess.run([PYTHON, str(TOOLS / "iclass.py"), "keepalive"], cwd=ROOT, capture_output=True,
+                           timeout=120, creationflags=NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        finally:
+            iclass_lock.release()
+
+
 def stop_iclass() -> None:
     proc = iclass_proc
     if proc and proc.poll() is None:
@@ -1006,6 +1026,7 @@ def main() -> None:
             print(f"이미 다른 서버가 {PORT} 포트를 쓰고 있어요")
         return
     threading.Thread(target=idle_watchdog, args=(server,), daemon=True).start()
+    threading.Thread(target=iclass_keepalive, daemon=True).start()
     if sys.stdout:  # pythonw로 실행되면 콘솔이 없음
         sys.stdout.reconfigure(encoding="utf-8")
         print(f"학습 튜터: http://127.0.0.1:{PORT}")

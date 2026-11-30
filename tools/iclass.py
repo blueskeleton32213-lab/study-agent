@@ -8,6 +8,7 @@
                                        (--dry: 받지 않고 목록만. 과목을 안 적으면 전부)
   python tools/iclass.py notices [과목 이름 일부 ...] → 과목별 '공지사항 게시판' 첫 쪽의 새 글만 data/notices/<과목>.json에 받기
                                        (시험 날짜·유형을 뽑아 계획표에 반영하는 건 tools/notices.py)
+  python tools/iclass.py keepalive  → 로그인이 살아 있는지 확인만 (앱이 켜져 있는 동안 가끔 불러 세션이 안 끊기게)
   python tools/iclass.py explore <과목 이름 일부>   → (개발용) 과목 페이지의 링크 구조 출력
 로그인이 풀려 있으면 종료 코드 3과 함께 '로그인 필요'를 출력한다.
 
@@ -321,10 +322,17 @@ def cmd_notices(args: list[str]) -> None:
     print(json.dumps({"new": got}, ensure_ascii=False))
 
 
+def cmd_keepalive() -> None:
+    """로그인이 살아 있는지 확인만 한다 (iClass에 한 번 접속하면 세션이 연장된다). 풀렸으면 종료 코드 3"""
+    logged_in_session()
+    print("로그인 유지됨")
+
+
 def main() -> None:
     cmd, *args = sys.argv[1:] or ["courses"]
     cmds = {"login": lambda: cmd_login(), "courses": lambda: cmd_courses(), "sync": lambda: cmd_sync(args),
-            "notices": lambda: cmd_notices(args), "explore": lambda: cmd_explore(args)}
+            "notices": lambda: cmd_notices(args),
+            "keepalive": cmd_keepalive, "explore": lambda: cmd_explore(args)}
     if cmd not in cmds:
         print(f"알 수 없는 명령: {cmd}"); sys.exit(2)
     cmds[cmd]()

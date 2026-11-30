@@ -94,10 +94,15 @@ function openPlan(opt = {}) {
   checkNotices();
 }
 // 캘린더를 열 때: 서버가 iClass 공지를 읽어 시험 날짜·유형을 계획에 반영한다 (몇 시간에 한 번만 실제로 확인, 1~2분 걸릴 수 있어 기다리지 않음).
-// 바뀐 계획이 있으면 달력(또는 처음 화면 '오늘 할 일')을 다시 불러오고, 달력 위 알림 줄에 무엇이 바뀌었는지 뜬다
+// 바뀐 계획이 있으면 달력(또는 처음 화면 '오늘 할 일')을 다시 불러오고, 달력 위 알림 줄에 무엇이 바뀌었는지 뜬다.
+// iClass 로그인이 풀려 있으면 달력 위에 [로그인] 줄을 띄운다 (로그인하면 바로 다시 확인)
 async function checkNotices() {
   let r;
   try { r = await (await api("/api/notices/check", { method: "POST" })).json(); } catch { return; }
+  if (r.login) {  // 달력이 아직 불러오는 중이면 표시만 해 두고, 다 불러와서 그릴 때 같이 뜬다
+    if (pv?.mode === "cal") { pv.cal.icLogin = true; if (pv.cal.plans) renderCalendar(); }
+    return;
+  }
   if (!r.changed?.length) return;
   if (pv?.mode === "cal") return loadCalendar();
   toast(r.msgs.join("\n"), 6000);
@@ -350,7 +355,9 @@ function renderCalendar() {
   const selLeft = all.filter(t => !t.done).reduce((a, t) => a + (t.min || 0), 0);
   const notes = plans.flatMap(p => [p.notice ? `<div class="pv-note info"><b>${esc(p.subject)}</b> · ${esc(p.notice)}</div>` : "",
     p.warn ? `<div class="pv-note warn"><b>${esc(p.subject)}</b> · ${esc(p.warn)}<button class="btn" data-subj="${esc(p.subject)}">범위 다시 정하기</button></div>` : ""]).join("");
-  $("#pvStage").innerHTML = `<div class="st-wrap">${legend}${notes}
+  const icNote = c.icLogin ? `<div class="pv-note warn">iClass 로그인이 풀려서 새 공지(시험 날짜·범위·유형)를 확인하지 못했어요.
+    <button class="btn" id="icRelogin">로그인</button></div>` : "";
+  $("#pvStage").innerHTML = `<div class="st-wrap">${legend}${icNote}${notes}
     <div class="cal-grid">${cells}</div>
     <div class="cal-detail">
       <div class="st-h">${c.sel === todayIso ? "오늘 · " : ""}${dayLabel(c.sel)}${all.length ? meta([selLeft ? `남은 시간 약 ${mins(selLeft)}` : "다 했어요", `${all.length}칸`]) : ""}</div>
@@ -390,6 +397,13 @@ function bindCalendar() {
   st.querySelectorAll("[data-re]").forEach(b => b.onclick = () => openPlanSetup(b.dataset.re));
   st.querySelectorAll("[data-del]").forEach(b => b.onclick = () => deletePlan(b.dataset.del));
   st.querySelectorAll(".pv-note [data-subj]").forEach(b => b.onclick = () => openPlanSetup(b.dataset.subj));
+  const re = $("#icRelogin");
+  if (re) re.onclick = async () => {
+    if (!await iclassLogin("iClass 로그인이 풀렸어요. 로그인하면 새 공지를 바로 확인해서 시험 날짜·범위를 맞춰요.")) return;
+    if (pv?.mode === "cal") { pv.cal.icLogin = false; renderCalendar(); }
+    toast("iClass 공지를 확인하는 중이에요 (1~2분)", 3500);
+    checkNotices();
+  };
 }
 
 document.addEventListener("keydown", e => {
