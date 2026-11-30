@@ -86,7 +86,7 @@ function followSubject() {
   if (!current) return;
   if (st) {
     if (st.view !== "gen" && st.subject !== current && state.subjects.some(s => s.name === current && s.files.length)) {
-      st.subject = current; $("#stSubj").value = current; st.view = "home"; loadStudio();
+      st.subject = current; st.view = "home"; loadStudio();
     }
   }
   if (hv) { hv.subj = current; renderChats(); }

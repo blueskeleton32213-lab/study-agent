@@ -65,7 +65,6 @@ main.planning #chat, main.planning .composer { display: none; }
 .sdot[hidden] { display: none; }
 .subj .sdot { margin-right: -2px; }
 .title .sdot { align-self: center; margin-right: -4px; }
-#stDot { margin-right: -2px; }
 #awDot { margin-right: -2px; }
 .chip-btn .sdot { margin-right: 7px; }
 .subj-tag { display: inline-flex; align-items: center; gap: 6px; }

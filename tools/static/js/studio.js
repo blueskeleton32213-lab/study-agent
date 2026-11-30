@@ -33,11 +33,8 @@ function openStudio() {
   if (!subs.length) return toast("먼저 과목을 만들고 자료를 넣어주세요");
   const subject = subs.some(s => s.name === current) ? current : subs[0].name;
   st = { view: "home", subject, docs: [], tools: [] };
-  const sel = $("#stSubj"); sel.innerHTML = "";
-  for (const s of subs) { const o = document.createElement("option"); o.textContent = s.name; o.selected = s.name === subject; sel.append(o); }
   $("main").classList.add("studio"); $("#studiov").hidden = false;
   if (document.activeElement) document.activeElement.blur();
-  setDot($("#stDot"), subject);
   loadStudio();
 }
 function closeStudio(cancel = false) {
@@ -61,7 +58,11 @@ function closeStudio(cancel = false) {
 }
 // 문서·진행 화면에서는 목록으로 (목록에서는 버튼 없음, Esc = 계획표)
 $("#stExit").onclick = () => { if (st && st.view !== "home") { st.view = "home"; loadStudio(); } };
-$("#stSubj").onchange = e => { if (st) { st.subject = e.target.value; setDot($("#stDot"), st.subject); st.view = "home"; loadStudio(); } };
+// 과목 고르기: 목록 위 과목 칩 (캘린더와 같은 모양·색)
+function selectStudioSubject(name) {
+  if (!st || st.subject === name) return;
+  st.subject = name; st.view = "home"; loadStudio();
+}
 
 async function loadStudio() {
   try { st.docs = (await (await api(`/api/studio?subject=${encodeURIComponent(st.subject)}`)).json()).docs; }
@@ -72,8 +73,6 @@ const elapsed = t0 => { const s = Math.round((Date.now() - t0) / 1000); return `
 function renderStudio() {
   if (!st) return;
   const stage = $("#stStage"), tools = $("#stTools");
-  $("#stSubj").disabled = false;
-  $("#stSubj").hidden = st.view !== "home";
   $("#stExit").hidden = st.view === "home";
   tools.innerHTML = "";
   const typeOf = d => ST_TYPES[d.type] || ST_TYPES.custom;
@@ -84,7 +83,11 @@ function renderStudio() {
       ? `<button class="st-gen bad" id="stGenGo"><span class="tx"><b>${ST_TYPES[g.kind].name}을(를) 만들지 못했어요</b><span>${esc(g.subject)}</span></span><span class="go">자세히</span></button>`
       : `<button class="st-gen" id="stGenGo"><span class="mini"></span><span class="tx"><b>${ST_TYPES[g.kind].name} 만드는 중</b><span>${subjDot(g.subject)}${esc(g.subject)}
         · ${esc(g.scope || "전체 범위")} · <span class="st-time">${elapsed(g.t0)}</span></span></span><span class="go">진행 보기</span></button>`;
-    stage.innerHTML = `<div class="st-wrap">${banner}
+    const subs = state.subjects.filter(s => s.files.length);
+    const chips = `<div class="cal-legend" role="radiogroup" aria-label="과목">${subs.map(s => `<button class="cal-chip${s.name === st.subject ? " on" : ""}"
+      role="radio" aria-checked="${s.name === st.subject}" data-subj="${esc(s.name)}" ${subjAttr(s.name)} title="${esc(s.name)} 스튜디오 자료 보기">
+      <i></i><b>${esc(s.name)}</b></button>`).join("")}</div>`;
+    stage.innerHTML = `<div class="st-wrap">${chips}${banner}
       <div class="st-h">새로 만들기</div>
       <div class="tpl-list">${Object.entries(ST_TYPES).map(([k, t]) => tplBtn(`data-k="${k}"`, t)).join("")}
         ${Object.entries(ST_CHAT).map(([k, t]) => tplBtn(`data-chat="${k}"`, t)).join("")}</div>
@@ -108,6 +111,7 @@ function renderStudio() {
       row.querySelector(".ren").onclick = e => { e.stopPropagation(); renameStudioDoc(d); };
       row.querySelector(".del").onclick = e => { e.stopPropagation(); deleteStudioDoc(d); };
     });
+    stage.querySelectorAll(".cal-chip[data-subj]").forEach(b => b.onclick = () => selectStudioSubject(b.dataset.subj));
     const go = $("#stGenGo"); if (go) go.onclick = () => { st.view = "gen"; renderStudio(); };
   } else if (st.view === "gen") {
     if (!g) { st.view = "home"; return loadStudio(); }
@@ -213,7 +217,7 @@ async function generateStudio(kind, scope, custom) {
     const d = docs.find(x => x.path === saved.path);
     if (st.subject === g.subject) st.docs = docs;
     if (st.view === "gen") {  // 진행 화면(또는 스튜디오를 닫아 둔 채 진행 화면)이었으면 바로 만든 자료를 연다
-      if (d) { if (watching) toast("저장했어요"); st.subject = g.subject; $("#stSubj").value = g.subject; setDot($("#stDot"), g.subject); return openDoc(d); }
+      if (d) { if (watching) toast("저장했어요"); st.subject = g.subject; return openDoc(d); }
       st.view = "home"; return loadStudio();
     }
     if (studioShown()) toast(`${ST_TYPES[g.kind].name}을(를) 저장했어요. 목록에서 볼 수 있어요`);
