@@ -34,7 +34,9 @@ async function submit() {
     return iclassSync(named, v);
   }
   const msg = current && !v.startsWith("/") ? `[현재 과목: ${current}]\n${v}` : v;
-  send(msg, v);
+  // 과목을 고른 일반 질문이면 앱이 근거 쪽을 미리 찾는다 (have: 이 대화에서 이미 붙인 쪽)
+  const ground = current && !v.startsWith("/") ? { subject: current, question: v, have: history.flatMap(h => h.ground || []) } : undefined;
+  send(msg, v, ground);
 }
 $("#sendBtn").onclick = () => busy ? api("/api/stop", { method: "POST", body: JSON.stringify({ kind: "chat" }) }) : submit();
 

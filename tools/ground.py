@@ -26,6 +26,8 @@ BUDGET = 2500          # 원문 근거 글자 수 상한 (질문 하나에 붙�
 FLOW_MAX = 700         # 요약본 흐름 글자 수 상한
 MAX_REFS = 2           # 출처가 여러 개여도 쪽은 2곳까지
 MIN_SCORE = 3.0        # 키워드 찾기: 이보다 낮으면 붙이지 않는다 (AI가 직접 찾게)
+COVER = re.compile(r"표지|목차|강의\s*소개|^\s*(?:cover|outline|contents|table of contents)\b", re.I)  # 영어는 제목 첫머리만
+BROAD = re.compile(r"정리|요약|전체|흐름|목차|범위|훑어|퀴즈|문제\s*(?:내|만들)|복습|비교해\s*줘.*(?:강|주차)")
 ANSWER_FILE = re.compile(r"solution|정답|해설|답안", re.I)  # 푸는 중엔 근거로 쓰지 않는다 (정답이 보이니까)
 
 CITE = re.compile(r"^(.+?)\.(?:pdf|pptx|docx|md)\b\s*[,，]?\s*(?:(?:p|pp|slide|part)\.?\s*(\d+)|(\d+)\s*쪽)?", re.I)
@@ -107,6 +109,10 @@ def _terms(text: str) -> set[str]:
     return words | (grams - STOP)
 
 
+def _flat(s: str) -> str:
+    return re.sub(r"\s+", "", s).lower()
+
+
 def _idf(terms: set[str], units: list[tuple[str, str, int, int]]) -> dict[str, float]:
     """드문 말일수록 무겁게: 거의 모든 덩어리에 나오는 말(예: DTFT 과목의 「DTFT」)은 점수를 거의 안 준다.
     units의 제목·본문은 이미 소문자"""
@@ -124,8 +130,9 @@ def search(terms: set[str], files: list[Path]) -> tuple[Path, int, int] | None:
     units, owner = [], []
     for md in files:
         chunks = _chunks(md)
-        got = [(c["title"].lower(), c["body"].lower(), c["a"], c["b"]) for c in chunks]
-        got = got or [("", t[:3000].lower(), k, k) for k, t in _pages(md)[1].items()]  # 요약본 없으면 원문 쪽
+        # 공백을 지우고 비교한다 (「창함수」 = 「창 함수」). 표지·목차 덩어리는 제목에 강의 이름이 다 있어서 뺀다
+        got = [(_flat(c["title"]), _flat(c["body"]), c["a"], c["b"]) for c in chunks if not COVER.search(c["title"])]
+        got = got or [("", _flat(t[:3000]), k, k) for k, t in _pages(md)[1].items()]  # 요약본 없으면 원문 쪽
         units += got
         owner += [md] * len(got)
     w = _idf(terms, units)
@@ -181,6 +188,8 @@ def pick_refs(subject: str, words: str, cites: list[str], scope: str, solving: b
     paged = [(md, p, None) for md, p in refs if p is not None][:MAX_REFS]
     if paged:
         return paged
+    if not refs and BROAD.search(words):  # 「3강 정리」 같은 넓은 질문: 한 덩어리만 붙이면 답이 좁아진다 → AI가 목차부터
+        return []
     pool = [refs[0][0]] if refs else [p for k, p in files.items() if k in _key(scope)] or list(files.values())
     pool = [p for p in pool if not ANSWER_FILE.search(p.stem)]  # 키워드 찾기는 강의자료에서만
     hit = search(_terms(words), pool)

@@ -43,7 +43,8 @@ function setBusy(v) {
   renderSide();
 }
 
-async function send(message, shown) {
+// ground: 서버가 강의자료에서 근거 쪽을 미리 찾아 붙일 때 (직접 입력한 질문만, tools/ground.py)
+async function send(message, shown, ground) {
   if (busy || !message.trim()) return;
   if (rv || rl) closeReview();
   if (qz || ql) closeQuiz();
@@ -64,18 +65,19 @@ async function send(message, shown) {
   inner.append(tools, body, typing); holder.append(inner); $("#msgs").append(holder);
   scrollDown(true); setBusy(true);
 
-  let text = "", raf = 0, errored = false;
+  let text = "", raf = 0, errored = false, grounded = [];
   const paint = () => { raf = 0; body.innerHTML = md(text); scrollDown(); };
   try {
     // context: 이어가기가 안 될 때(폴더 이동 등) 서버가 이 최근 대화를 붙여서 새로 시작한다
     const context = history.slice(0, -1).slice(-12).filter(h => h.role !== "notice");
-    const res = await api("/api/chat", { method: "POST", stream: true, body: JSON.stringify({ message, session_id: sessionId, context }) });
+    const res = await api("/api/chat", { method: "POST", stream: true, body: JSON.stringify({ message, session_id: sessionId, context, ground }) });
     await readEvents(res, ev => {
       if (ev.type === "text") { text += ev.delta; typing.textContent = "쓰는 중"; if (!raf) raf = requestAnimationFrame(paint); }
       else if (ev.type === "tool") { const t = document.createElement("span"); t.className = "tool"; t.textContent = ev.label; tools.append(t); typing.textContent = ev.label; scrollDown(); }
       else if (ev.type === "session") { if (ev.session_id) { sessionId = ev.session_id; store.set("session", sessionId); } }
       else if (ev.type === "done") { if (ev.session_id) { sessionId = ev.session_id; store.set("session", sessionId); } }
       else if (ev.type === "error") { errored = true; const e = document.createElement("div"); e.className = "err"; e.textContent = ev.message; inner.append(e); }
+      else if (ev.type === "ground") grounded = ev.keys;
     });
   } catch (e) {
     errored = true; const el = document.createElement("div"); el.className = "err"; el.textContent = errText("서버와 연결이 끊겼어요: ", e); inner.append(el);
@@ -84,7 +86,8 @@ async function send(message, shown) {
   typing.remove(); paint();
   if (!tools.children.length) tools.remove();
   if (!text && !errored) body.innerHTML = '<span class="typing" style="animation:none">(멈췄어요)</span>';
-  history.push({ role: "bot", text: text || (errored ? "(오류)" : "(멈췄어요)"), ...(wantCites ? { cites: true } : {}) });
+  history.push({ role: "bot", text: text || (errored ? "(오류)" : "(멈췄어요)"), ...(wantCites ? { cites: true } : {}),
+                 ...(grounded.length ? { ground: grounded } : {}) });  // 이 대화에 붙인 근거 쪽 (이어 묻기에 다시 안 넣게)
   store.set("history", history.slice(-200));
   saveChat();
   setBusy(false); loadState();

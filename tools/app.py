@@ -841,8 +841,8 @@ class Handler(BaseHTTPRequestHandler):
                 stop_claude(slot)
 
         sync_materials()  # 탐색기로 넣거나 지운 자료를 먼저 반영
-        if slot == "ask":  # 질문 창: 앱이 근거 쪽을 미리 찾아 붙인다 (AI가 도구로 찾는 것보다 토큰이 적다)
-            message = with_ground(message, data.get("ground"), send)
+        # 질문 창·질문하기(직접 입력한 질문): 앱이 근거 쪽을 미리 찾아 붙인다 (AI가 도구로 찾는 것보다 토큰이 적다)
+        message = with_ground(message, data.get("ground"), send)
         session_id = data.get("session_id")
         engine = engines.load()["engine"]
         try:
