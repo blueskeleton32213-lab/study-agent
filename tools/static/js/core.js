@@ -109,6 +109,12 @@ function setDot(el, name) {
   if (!name) return;
   el.dataset.sc = name; el.style.setProperty("--c", subjColor(name));
 }
+// 자료가 아직 없는 과목 칩: 흐리게 보이고, 누르면 자료부터 넣으라고 알려 준다 (캘린더·스튜디오)
+const emptySubjChip = s => `<button class="cal-chip nofiles" data-empty="${esc(s.name)}" ${subjAttr(s.name)}
+  title="${esc(s.name)}: 아직 자료가 없어요"><i></i>${esc(s.name)}<span class="c">자료 없음</span></button>`;
+function bindEmptyChips(box) {
+  box.querySelectorAll("[data-empty]").forEach(b => b.onclick = () => toast(`먼저 「${b.dataset.empty}」에 자료를 넣어주세요. 사이드바 과목 이름 위로 파일을 끌어다 놓으면 돼요`, 4000));
+}
 function paintSubject(name) {
   document.querySelectorAll("[data-sc]").forEach(el => { if (el.dataset.sc === name) el.style.setProperty("--c", subjColor(name)); });
 }

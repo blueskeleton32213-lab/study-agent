@@ -31,7 +31,23 @@ async function loadState(opt = {}) {
   const firstLinks = !citeRe;
   buildCiteRe();
   renderSide();
+  // 과목이 생기거나 지워지거나 자료가 처음 들어오면, 열려 있는 캘린더·스튜디오 목록에도 바로 반영 (예전엔 다시 열어야 보였음)
+  const subjKey = state.subjects.map(s => `${s.name}:${s.files.length > 0}`).join("|");
+  if (loadState.subjKey !== undefined && subjKey !== loadState.subjKey) refreshSubjectViews();
+  loadState.subjKey = subjKey;
   if (firstLinks && citeRe && history.length && !busy && !rv) renderHistory(); // 처음 로딩 시 지난 대화의 출처도 링크로
+}
+function refreshSubjectViews() {
+  if (pv?.mode === "cal" && pv.cal?.plans) renderCalendar();
+  if (studioShown() && st.view === "home") {
+    // 보던 과목이 지워졌거나 자료가 없어졌으면 자료가 있는 첫 과목으로
+    if (!state.subjects.some(s => s.name === st.subject && s.files.length)) {
+      const next = state.subjects.find(s => s.files.length);
+      if (next) { st.subject = next.name; return loadStudio(); }
+      closeStudio(); return toast("자료가 있는 과목이 없어서 스튜디오를 닫았어요");
+    }
+    renderStudio();
+  }
 }
 let expanded = null; // 자료 목록이 펼쳐진 과목
 const stemOf = f => f.replace(/\.[^.]+$/, "");  // 확장자를 빼고 비교해야 "Intro"가 "Intro (Contd)"보다 앞에 온다

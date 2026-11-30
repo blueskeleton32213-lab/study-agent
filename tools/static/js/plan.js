@@ -271,6 +271,7 @@ function renderCalendar() {
       ${p.dday ? `D-${p.dday}` : "D-day"} · ${Math.round(p.progress.done / Math.max(p.progress.total, 1) * 100)}%${p.need ? ` · 하루 ${mins(p.need)}` : ""}</button>
       ${c.only === p.subject ? planActs(p.subject) : ""}`).join("")}
     ${without.map(s => `<button class="cal-chip add" data-make="${esc(s.name)}" title="이 과목 계획 만들기">${icon("plus", 14)}${esc(s.name)}</button>`).join("")}
+    ${state.subjects.filter(s => !s.files.length).map(emptySubjChip).join("")}
   </div>`;
   if (!c.plans.length) {
     $("#pvStage").innerHTML = `<div class="st-wrap">${legend}<div class="blank">아직 만든 계획이 없어요. 위에서 과목을 눌러 시험 날짜와 범위를 정하면, 모든 과목 계획이 이 달력에 같이 보여요.</div></div>`;
@@ -370,6 +371,7 @@ function bindCalendar() {
   });
   st.querySelectorAll("[data-only]").forEach(b => b.onclick = () => { pv.cal.only = pv.cal.only === b.dataset.only ? null : b.dataset.only; renderCalendar(); });
   st.querySelectorAll("[data-make]").forEach(b => b.onclick = () => openPlanSetup(b.dataset.make));
+  bindEmptyChips(st);
   st.querySelectorAll("[data-re]").forEach(b => b.onclick = () => openPlanSetup(b.dataset.re));
   st.querySelectorAll("[data-del]").forEach(b => b.onclick = () => deletePlan(b.dataset.del));
   st.querySelectorAll(".pv-note [data-subj]").forEach(b => b.onclick = () => openPlanSetup(b.dataset.subj));

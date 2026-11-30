@@ -86,7 +86,7 @@ function renderStudio() {
     const subs = state.subjects.filter(s => s.files.length);
     const chips = `<div class="cal-legend" role="radiogroup" aria-label="과목">${subs.map(s => `<button class="cal-chip${s.name === st.subject ? " on" : ""}"
       role="radio" aria-checked="${s.name === st.subject}" data-subj="${esc(s.name)}" ${subjAttr(s.name)} title="${esc(s.name)} 스튜디오 자료 보기">
-      <i></i><b>${esc(s.name)}</b></button>`).join("")}</div>`;
+      <i></i><b>${esc(s.name)}</b></button>`).join("")}${state.subjects.filter(s => !s.files.length).map(emptySubjChip).join("")}</div>`;
     stage.innerHTML = `<div class="st-wrap">${chips}${banner}
       <div class="st-h">새로 만들기</div>
       <div class="tpl-list">${Object.entries(ST_TYPES).map(([k, t]) => tplBtn(`data-k="${k}"`, t)).join("")}
@@ -112,6 +112,7 @@ function renderStudio() {
       row.querySelector(".del").onclick = e => { e.stopPropagation(); deleteStudioDoc(d); };
     });
     stage.querySelectorAll(".cal-chip[data-subj]").forEach(b => b.onclick = () => selectStudioSubject(b.dataset.subj));
+    bindEmptyChips(stage);
     const go = $("#stGenGo"); if (go) go.onclick = () => { st.view = "gen"; renderStudio(); };
   } else if (st.view === "gen") {
     if (!g) { st.view = "home"; return loadStudio(); }

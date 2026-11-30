@@ -88,6 +88,9 @@ main.planning #chat, main.planning .composer { display: none; }
 .cal-chip.off { opacity: .45; }
 .cal-chip.add { border-style: dashed; color: var(--muted); }
 .cal-chip.add:hover { color: var(--pen); border-color: var(--pen); }
+.cal-chip.nofiles { border-style: dashed; color: var(--muted); opacity: .7; }
+.cal-chip.nofiles .c { font-size: 12px; }
+.cal-chip.nofiles:hover { opacity: 1; }
 .cal-acts { display: inline-flex; align-items: center; gap: 2px; margin: 0 6px 0 -2px; }
 .cal-acts .btn { height: 32px; }
 .cal-acts .icon-btn.del:hover { color: var(--red); background: var(--red-soft); }
