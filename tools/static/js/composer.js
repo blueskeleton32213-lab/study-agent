@@ -186,7 +186,8 @@ document.addEventListener("keydown", e => {
 // 대화는 범위(scope)마다 따로: 이 퀴즈 / 이 정리 자료 / 복습 / 질문하기 답변. 다른 범위에서 드래그하면 그 범위의 대화로 바뀌고
 // (보던 대화는 저장된 채 기억해 두었다가 돌아오면 이어감), AI에게도 이 범위 질문만 받게 한다 → 대화가 길게 섞이지 않아 토큰이 준다.
 // subject: 이 창 대화의 과목 / id·log: data/asks에 따로 모아두는 기록 (약점 분석에도 쓰임)
-const AW_NEW = (scope = null) => ({ session: null, quote: null, busy: false, items: 0, subject: null, id: null, log: [], scope });
+// have: 앱이 이 대화에 이미 붙인 근거 쪽 (같은 쪽을 다시 넣지 않게, 서버의 ground 이벤트로 받는다)
+const AW_NEW = (scope = null) => ({ session: null, quote: null, busy: false, items: 0, subject: null, id: null, log: [], scope, have: [] });
 let aw = AW_NEW();
 const awByScope = new Map();  // 범위 key → 그 범위에서 하던 대화 (앱을 켜 둔 동안)
 const awTag = o => o && (o.askKey ||= Math.random().toString(36).slice(2, 10));  // 퀴즈·복습마다 하나의 범위
@@ -296,13 +297,14 @@ function resetAsk() {  // 「새 대화」: 지금 대화는 이미 답마다 �
   $("#awBody").innerHTML = ""; $("#awChips").hidden = true; awRender(); $("#awInput").focus();
   if (had) toast("이전 대화는 대화 기록 → 질문 창에 저장했어요");
 }
+const askSolving = quote => quote ? quote.solving : !!(aw.scope?.key.startsWith("quiz:") && qz?.phase === "answer");
 function askMessage(q) {
   const quote = aw.quote, subject = quote?.subject || aw.subject || current;
   let m = subject ? `[현재 과목: ${subject}]\n` : "";
   if (aw.scope) m += `[질문 창 범위: ${aw.scope.label} — 이 범위에 대한 질문만 답한다. 관련 없는 질문이면 한 줄로 "질문하기에서 물어봐 주세요"라고만 답한다.]\n`;
-  const solving = quote ? quote.solving : aw.scope?.key.startsWith("quiz:") && qz?.phase === "answer";
+  const solving = askSolving(quote);
   if (!quote) return m + (solving ? "학생은 아직 문제를 푸는 중이다. 정답은 말하지 말고 힌트로만 돕는다 (답을 달라고 하면 그때).\n" : "") + q;
-  m += `[질문 창 — 학생이 ${quote.where}에서 드래그한 부분에 대해 묻는다. 답은 핵심 위주로 짧게(10줄 안팎).]\n`;
+  m += `[질문 창 — 학생이 ${quote.where}에서 드래그한 부분에 대해 묻는다. 핵심부터 답하고 필요한 만큼만 쓴다 (좁은 창이라 군더더기·반복 없이).]\n`;
   m += `드래그한 부분: «${quote.text}»\n`;
   if (quote.context) m += `${quote.context}\n`;
   if (quote.cites.length) m += `이 부분의 출처: ${quote.cites.join(", ")}\n`;
@@ -335,11 +337,15 @@ async function askSend(text) {
   const paint = () => { raf = 0; const stick = body.scrollHeight - body.scrollTop - body.clientHeight < 80; out.innerHTML = md(acc); if (stick) awScroll(); };
   const err = msg => { const e = document.createElement("div"); e.className = "err"; e.textContent = msg; bot.append(e); };
   try {
-    const res = await api("/api/chat", { method: "POST", stream: true, body: JSON.stringify({ message, session_id: aw.session, slot: "ask" }) });
+    // ground: 서버가 강의자료에서 근거 쪽을 미리 찾아 질문에 붙이는 데 쓴다 (tools/ground.py)
+    const ground = { subject: quote?.subject || aw.subject || current, quote: quote?.text || "", question: q, cites: quote?.cites || [],
+                     scope: aw.scope?.label || "", solving: askSolving(quote), have: aw.have };
+    const res = await api("/api/chat", { method: "POST", stream: true, body: JSON.stringify({ message, session_id: aw.session, slot: "ask", ground }) });
     await readEvents(res, ev => {
       if (ev.type === "text") { acc += ev.delta; typing.textContent = "쓰는 중"; if (!raf) raf = requestAnimationFrame(paint); }
       else if (ev.type === "tool") { const t = document.createElement("span"); t.className = "tool"; t.textContent = ev.label; tools.append(t); typing.textContent = ev.label; }
       else if ((ev.type === "session" || ev.type === "done") && ev.session_id && mine === aw) aw.session = ev.session_id;
+      else if (ev.type === "ground") mine.have.push(...ev.keys);
       else if (ev.type === "error") err(ev.message);
     });
   } catch (e) { err(errText("답을 받지 못했어요: ", e)); }

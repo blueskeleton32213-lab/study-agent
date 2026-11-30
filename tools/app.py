@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # tools/ 안의 모듈
 import engines  # noqa: E402
 import plan  # noqa: E402  시험 대비 계획표 (data/plans, 계획 짜기·자동 체크·밀린 칸 다시 나누기는 스크립트가 한다)
 import srs  # noqa: E402  복습 카드는 Claude 없이 직접 처리
-from srv_ai import stop_claude, stream_claude, with_context  # noqa: E402
+from srv_ai import stop_claude, stream_claude, with_context, with_ground  # noqa: E402
 from srv_core import (  # noqa: E402
     AI_PATHS,
     ALLOWED_EXT,
@@ -841,6 +841,8 @@ class Handler(BaseHTTPRequestHandler):
                 stop_claude(slot)
 
         sync_materials()  # 탐색기로 넣거나 지운 자료를 먼저 반영
+        if slot == "ask":  # 질문 창: 앱이 근거 쪽을 미리 찾아 붙인다 (AI가 도구로 찾는 것보다 토큰이 적다)
+            message = with_ground(message, data.get("ground"), send)
         session_id = data.get("session_id")
         engine = engines.load()["engine"]
         try:

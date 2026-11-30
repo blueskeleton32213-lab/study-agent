@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import re
 import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
 import engines
+import ground
 from srv_core import NO_WINDOW, Stopped, job_stopped, jobs, procs, state_lock
 
 
@@ -123,6 +125,24 @@ def with_context(message: str, context: list[dict]) -> str:
         return message
     return ("[앞선 대화 일부 — 앱에 저장된 기록. 이 맥락을 이어서 답한다]\n" + "\n\n".join(lines)
             + "\n\n[이어지는 질문]\n" + message)
+
+
+def with_ground(message: str, g: dict | None, send) -> str:
+    """질문 창: 앱이 강의자료에서 미리 찾은 근거(ground.py)를 질문 앞에 붙이고, 넣은 쪽을 화면에 알린다.
+    g: {subject, quote, question, cites, scope, solving, have} — 못 찾거나 실패하면 질문만 그대로 (AI가 직접 찾는다)"""
+    if not g:
+        return message
+    try:
+        r = ground.build(g.get("subject") or "", g.get("quote") or "", g.get("question") or "", g.get("cites") or [],
+                         scope=g.get("scope") or "", solving=bool(g.get("solving")), have=g.get("have") or [])
+    except Exception as exc:  # noqa: BLE001  근거는 보조 기능: 무슨 오류든 질문은 그대로 보낸다 (응답 머리는 이미 보냄)
+        print("근거 찾기 실패:", exc, file=sys.stderr)
+        return message
+    if not r["block"]:
+        return message
+    send({"type": "tool", "label": r["label"][:80]})
+    send({"type": "ground", "keys": r["keys"]})
+    return r["block"] + "\n\n" + message
 
 
 def stop_claude(slot: str | None = None) -> None:
