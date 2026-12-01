@@ -188,7 +188,7 @@ document.addEventListener("keydown", e => {
 // 대화는 범위(scope)마다 따로: 이 퀴즈 / 이 정리 자료 / 복습 / 질문하기 답변. 다른 범위에서 드래그하면 그 범위의 대화로 바뀌고
 // (보던 대화는 저장된 채 기억해 두었다가 돌아오면 이어감), AI에게도 이 범위 질문만 받게 한다 → 대화가 길게 섞이지 않아 토큰이 준다.
 // subject: 이 창 대화의 과목 / id·log: data/asks에 따로 모아두는 기록 (약점 분석에도 쓰임)
-// have: 앱이 이 대화에 이미 붙인 근거 쪽 (같은 쪽을 다시 넣지 않게, 서버의 ground 이벤트로 받는다)
+// have: 앱이 이 대화에 이미 붙인 근거 쪽·그림 (같은 쪽을 다시 넣지 않고, 이어 묻기는 이 쪽에 머문다. 서버의 ground 이벤트로 받는다)
 const AW_NEW = (scope = null) => ({ session: null, quote: null, busy: false, items: 0, subject: null, id: null, log: [], scope, have: [] });
 let aw = AW_NEW();
 const awByScope = new Map();  // 범위 key → 그 범위에서 하던 대화 (앱을 켜 둔 동안)
@@ -354,7 +354,7 @@ async function askSend(text) {
   try {
     // ground: 서버가 강의자료에서 근거 쪽을 미리 찾아 질문에 붙이는 데 쓴다 (tools/ground.py)
     const ground = { subject: quote?.subject || aw.subject || current, quote: quote?.text || "", question: checkAns ? `${check} ${q}` : q, cites: quote?.cites || [],
-                     scope: aw.scope?.label || "", solving: askSolving(quote), have: aw.have };
+                     scope: aw.scope?.label || "", solving: askSolving(quote), have: aw.have, clip: !!quote?.image };
     const res = await api("/api/chat", { method: "POST", stream: true, body: JSON.stringify({ message, session_id: aw.session, slot: "ask", ground }) });
     await readEvents(res, ev => {
       if (ev.type === "text") { acc += ev.delta; typing.textContent = "쓰는 중"; if (!raf) raf = requestAnimationFrame(paint); }

@@ -8,6 +8,8 @@ AI가 직접 Grep·Read를 하면 도구를 쓸 때마다 대화 전체(약 2만
 2. 흐름 — 요약본(cache/digests)에서 그 쪽이 든 `### p.A–B` 덩어리(+앞뒤 제목): 강의 흐름에서 어디쯤인지
 3. 근거 — 원문(texts)에서 그 쪽 + 앞뒤 쪽만, 합쳐 BUDGET자 안에서
 요약본이 없거나 오래된 파일은 2를 건너뛰고(키워드 찾기는 원문 쪽으로) 원문만 쓴다.
+이어 묻기(새로 드래그하지 않은 질문)는 대화에 이미 붙인 쪽이 기준: 다른 주제로 넘어간 게 분명할 때만 새로 찾는다.
+그림 — 질문이 그림·파형·기호를 다루면 그 쪽 원본을 PNG로 미리 그려 두고 먼저 보라고 붙인다 (보지 않은 그림을 추측하지 않게).
 
 직접 실행: python tools/ground.py "과목" "드래그한 글" "질문" ["파일.pdf p.N" ...]
 """
@@ -26,6 +28,12 @@ BUDGET = 2500          # 원문 근거 글자 수 상한 (질문 하나에 붙�
 FLOW_MAX = 700         # 요약본 흐름 글자 수 상한
 MAX_REFS = 2           # 출처가 여러 개여도 쪽은 2곳까지
 MIN_SCORE = 3.0        # 키워드 찾기: 이보다 낮으면 붙이지 않는다 (AI가 직접 찾게)
+STAY_RATIO = 0.8       # 이어 묻기: 기준 쪽 점수가 가장 맞는 쪽의 이만큼은 되면 기준 쪽에 머문다
+MAX_FIGS = 2           # 한 번에 미리 그려 붙이는 원본 쪽 그림 수 (이미지는 토큰이 크다)
+# 그림을 봐야 답할 수 있는 질문: 그림·파형·기호(t_su 같은 아래첨자)·「p.39 보면」
+FIG_Q = re.compile(r"그림|파형|도식|다이어그램|회로도|그래프|화살표|기호|타이밍|구간|figure|diagram|waveform|graph|timing"
+                   r"|(?<![A-Za-z])[A-Za-z]_\{?[A-Za-z0-9]|(?:p|pp)\.?\s*\d+\s*(?:을|를|에서)?\s*보", re.I)
+PAGE_ASK = re.compile(r"(?<![A-Za-z])(?:p|pp|slide|part)\.?\s*(\d+)|(\d+)\s*쪽", re.I)  # 질문에 쪽을 직접 적음
 COVER = re.compile(r"표지|목차|강의\s*소개|^\s*(?:cover|outline|contents|table of contents)\s*(?:🖼|⭐)?\s*$", re.I)  # 영어는 그 말만 있는 제목
 # 넓은 요청 (「베이즈 정리」·「전체 확률의 법칙」은 개념이라 걸리지 않게 「정리해」·「전체 흐름」처럼 요청 모양만)
 BROAD = re.compile(r"정리\s*(?:해|좀|부탁|하자)|요약|전체\s*(?:흐름|내용|정리|범위)|흐름|목차|범위|훑어|퀴즈|문제\s*(?:내|만들)|복습")
@@ -317,9 +325,8 @@ def _define_head(before: str, units: list[dict], groups: list[dict[str, float]])
     return words[-1]
 
 
-def search(question: str, files: list[Path], syn_from: list[Path] | None = None) -> tuple[Path, int, int] | None:
-    """출처가 없을 때: 덩어리마다 점수를 매겨 가장 맞는 (파일, 시작 쪽, 끝 쪽). 기준 미만이면 None
-    syn_from: 동의어를 뽑을 자료 (보통 과목 전체 — 찾는 범위를 좁혀도 동의어는 넓게)"""
+def _scored(question: str, files: list[Path], syn_from: list[Path] | None = None) -> list[tuple[float, Path, int, int]]:
+    """덩어리마다 (점수, 파일, 시작 쪽, 끝 쪽)"""
     units = _units(files)
     define = DEFINE.search(question)
     syn = _synonyms(syn_from or files)
@@ -327,12 +334,14 @@ def search(question: str, files: list[Path], syn_from: list[Path] | None = None)
     head = _define_head(question[:define.start()], units, groups) if define else ""
     weighed = _weigh(groups, units, head)
     cover_k = 2.0 if define else 1.0
-    best, where = 0.0, None
-    for i, u in enumerate(units):
-        s = _unit_score(i, u, weighed, cover_k)
-        if s > best:
-            best, where = s, (u["md"], u["a"], u["b"])
-    return where if best >= MIN_SCORE else None
+    return [(_unit_score(i, u, weighed, cover_k), u["md"], u["a"], u["b"]) for i, u in enumerate(units)]
+
+
+def search(question: str, files: list[Path], syn_from: list[Path] | None = None) -> tuple[Path, int, int] | None:
+    """출처가 없을 때: 덩어리마다 점수를 매겨 가장 맞는 (파일, 시작 쪽, 끝 쪽). 기준 미만이면 None
+    syn_from: 동의어를 뽑을 자료 (보통 과목 전체 — 찾는 범위를 좁혀도 동의어는 넓게)"""
+    best = max(_scored(question, files, syn_from), key=lambda r: r[0], default=None)  # 같은 점수면 앞 덩어리
+    return best[1:] if best and best[0] >= MIN_SCORE else None
 
 
 def _flow(md: Path, page: int) -> str:
@@ -381,35 +390,174 @@ def pick_refs(subject: str, words: str, cites: list[str], scope: str, solving: b
         return paged
     if not refs and BROAD.search(words):  # 「3강 정리」 같은 넓은 질문: 한 덩어리만 붙이면 답이 좁아진다 → AI가 목차부터
         return []
-    pool = [refs[0][0]] if refs else [p for k, p in files.items() if k in _key(scope)] or list(files.values())
-    pool = [p for p in pool if not ANSWER_FILE.search(p.stem)]  # 키워드 찾기는 강의자료에서만
-    hit = search(words, pool, list(files.values()))
+    hit = search(words, _pool(files, refs, scope), list(files.values()))
     return [hit] if hit else []
 
 
+def _pool(files: dict[str, Path], refs: list, scope: str) -> list[Path]:
+    """키워드로 찾을 파일: 출처 파일 → 질문 창 범위 파일 → 과목 전체. 정답이 든 자료는 빼고 강의자료에서만"""
+    pool = [refs[0][0]] if refs else [p for k, p in files.items() if k in _key(scope)] or list(files.values())
+    return [p for p in pool if not ANSWER_FILE.search(p.stem)]
+
+
+def _anchor(have: list[str]) -> dict[str, list[int]]:
+    """이 대화에 이미 붙인 쪽 = 기준 쪽 {원본 이름: [쪽, …]} (붙인 순서, 그림 키 img:는 빼고)"""
+    out: dict[str, list[int]] = {}
+    for k in have:
+        name, _, page = k.rpartition("|")
+        if name and not name.startswith("img:") and page.isdigit():
+            out.setdefault(name, []).append(int(page))
+    return out
+
+
+def _follow(subject: str, question: str, scope: str, anchor: dict[str, list[int]]) -> tuple[Path, int, int] | None:
+    """이어 묻기(새로 드래그하지 않은 질문): 대화의 기준 쪽에 머물면 None, 다른 주제로 넘어갔으면 그 덩어리.
+    질문 말 한두 개가 엉뚱한 쪽 제목에 걸려 근거가 튀던 것(「위치해야겠네」→「스위치 바운스」)을 막는다:
+    기준 쪽(±1쪽) 점수가 가장 맞는 덩어리의 STAY_RATIO만큼만 돼도 머문다"""
+    files = _file_index(subject)
+    scored = _scored(question, _pool(files, [], scope), list(files.values()))
+    top = max(scored, key=lambda r: r[0], default=None)
+    if not top or top[0] < MIN_SCORE:
+        return None
+    near = lambda r: any(r[2] - 1 <= p <= r[3] + 1 for p in anchor.get(_source_name(r[1]), ()))  # noqa: E731
+    here = max((r[0] for r in scored if near(r)), default=0.0)
+    return None if near(top) or here >= STAY_RATIO * top[0] else top[1:]
+
+
+def _focus_file(subject: str, scope: str, anchor: dict[str, list[int]]) -> Path | None:
+    """「p.39 보면」처럼 쪽만 적은 질문이 가리키는 파일: 질문 창 범위 파일, 없으면 기준 쪽이 한 파일일 때 그 파일"""
+    files = _file_index(subject)
+    scoped = [p for k, p in files.items() if k in _key(scope)]
+    if len(scoped) == 1:
+        return scoped[0]
+    named = [p for p in files.values() if _source_name(p) in anchor]
+    if len(named) > 1:  # 정리 자료 범위 「… 입문 가이드 (Lecture 3)」: 강의 번호가 같은 파일
+        want = _lecture_no(scope)
+        named = [p for p in named if want and _lecture_no(p.stem) == want]
+    return named[0] if len(named) == 1 else None
+
+
+def _lecture_no(s: str) -> str:
+    """「Lecture 3」「Lecture03」「Week7」「Chapter_05」「6주차」「3강」 → 강의 번호 (없으면 "")"""
+    m = re.search(r"(?:lecture|week|chapter)[\s_]*0*(\d+)|0*(\d+)\s*(?:주차|강)", s, re.I)
+    return (m.group(1) or m.group(2)) if m else ""
+
+
+def _fig_pages(md: Path, pages: list[int], seen: set[str]) -> list[int]:
+    """그림(🖼)이 있는 PDF 쪽 중 아직 안 붙인 것 (순서 그대로, 겹침 없이)"""
+    name = _source_name(md)
+    if not name.lower().endswith(".pdf"):
+        return []
+    body = _pages(md)[1]
+    out: list[int] = []
+    for p in pages:
+        if p not in out and "🖼" in body.get(p, "") and f"img:{name}|{p}" not in seen:
+            out.append(p)
+    return out
+
+
+def _page_match(question: str, md: Path, pages: list[int], subject: str) -> list[int]:
+    """머무는 이어 묻기의 그림 후보: 기준 쪽 중 질문 말이 (원문 + 그 쪽 요약) 에 나오는 쪽만, 많이 나오는 순.
+    그림 표시 줄(「🖼 그림/수식 이미지」)은 빼고 본다 (「그림」이라는 말이 모든 그림 쪽에 걸리지 않게)"""
+    syn = _synonyms(list(_file_index(subject).values()))
+    words = _words(question, syn)
+    body, chunks = _pages(md)[1], _chunks(md)
+    ranked = []
+    for i, p in enumerate(pages):
+        text = re.sub(r"^\(🖼.*$", "", body.get(p, ""), flags=re.M)
+        text += "".join("\n" + c["title"] + "\n" + c["body"] for c in chunks if c["a"] <= p <= c["b"])
+        flat, raw = _flat(text), _raw(text)
+        n = sum(any(_matcher(f)(flat, raw) for f in _group(w, syn, grams=False)) for w in words)
+        if n:
+            ranked.append((-n, i, p))
+    return [p for *_, p in sorted(ranked)]
+
+
+def _render(md: Path, page: int) -> str:
+    """원본 PDF 쪽 → PNG (render.py와 같은 캐시). 상대 경로, 실패하면 \"\""""
+    try:
+        import render  # pymupdf를 쓰는 건 그림이 필요할 때만
+        out = render.render_page(ROOT / "materials" / md.relative_to(TEXTS).with_suffix(".pdf"), page)
+    except Exception as exc:  # noqa: BLE001  그림은 보조: 못 그리면 AI가 직접 render.py를 쓰면 된다
+        print("그림 그리기 실패:", exc, file=sys.stderr)
+        return ""
+    return out.relative_to(ROOT).as_posix() if out else ""
+
+
+def _choose(subject: str, quote: str, question: str, cites: list[str], *, scope: str, solving: bool,
+            anchor: dict[str, list[int]]) -> tuple[list, list[tuple[Path, int]]]:
+    """(근거로 붙일 쪽들, 그림 후보 쪽들 — 앞일수록 먼저)"""
+    words = f"{quote} {question}"
+    asked = [int(m.group(1) or m.group(2)) for m in PAGE_ASK.finditer(question)]
+    focus = _focus_file(subject, scope, anchor) if asked and not cites else None
+    if focus:  # 「p.39 보면」: 그 쪽이 근거, 그림도 그 쪽
+        refs = [(focus, p, None) for p in dict.fromkeys(asked) if p in _pages(focus)[1]][:MAX_REFS]
+        return refs, [(focus, page) for _, page, _ in refs]
+    if anchor and not quote and not cites:  # 이어 묻기: 기준 쪽에 머물거나, 다른 주제면 그 쪽으로
+        hit = _follow(subject, words, scope, anchor)
+        refs = [hit] if hit else []
+    else:
+        refs = pick_refs(subject, words, cites, scope, solving)
+    if refs:  # 붙인 근거 쪽: 중심 → 앞뒤
+        return refs, [(md, p) for md, page, end in refs
+                      for p in ([page, *range(page + 1, end + 1)] if end else [page, page - 1, page + 1])]
+    if asked:  # 쪽을 적었는데 어느 파일인지 모름 → 엉뚱한 그림을 그리지 않는다 (AI가 직접 찾는다)
+        return [], []
+    # 머무는 이어 묻기: 기준 쪽 중 질문이 가리키는 쪽만 (아무 쪽이나 그리면 엉뚱한 그림에 토큰만 쓴다)
+    return [], [(md, p) for md in _file_index(subject).values() if _source_name(md) in anchor
+                for p in _page_match(question, md, anchor[_source_name(md)], subject)]
+
+
+def _figures(figs: list[tuple[Path, int]], seen: set[str], limit: int) -> list[tuple[str, str, int]]:
+    """그림 후보에서 아직 안 붙인 그림 쪽을 limit장까지 그린다. [(PNG 경로, 원본 이름, 쪽)]"""
+    out: list[tuple[str, str, int]] = []
+    for md in dict.fromkeys(md for md, _ in figs):
+        name = _source_name(md)
+        for p in _fig_pages(md, [p for m, p in figs if m == md], seen)[:limit - len(out)]:
+            path = _render(md, p)
+            if path:
+                out.append((path, name, p))
+    return out
+
+
 def build(subject: str, quote: str, question: str, cites: list[str], *, scope: str = "",
-          solving: bool = False, have: list[str] | None = None) -> dict:
-    """근거 꾸러미. {"block": 질문 앞에 붙일 글("" = 못 찾음), "keys": 넣은 「원본이름|쪽」, "label": 화면 표시}
-    have: 이 대화에서 이미 넣은 keys (이어 묻기엔 같은 쪽을 다시 넣지 않는다)"""
+          solving: bool = False, have: list[str] | None = None, clip: bool = False) -> dict:
+    """근거 꾸러미. {"block": 질문 앞에 붙일 글("" = 못 찾음), "keys": 넣은 「원본이름|쪽」·「img:원본이름|쪽」, "label": 화면 표시}
+    have: 이 대화에서 이미 넣은 keys (같은 쪽을 다시 넣지 않고, 이어 묻기는 그 쪽에 머문다)
+    clip: 학생이 출처 쪽에서 네모로 잡은 그림을 같이 보냈다 (그 쪽 그림은 이미 본 것으로)"""
     have_set = set(have or [])
-    refs = pick_refs(subject, f"{quote} {question}", cites, scope, solving)
+    refs, figs = _choose(subject, quote, question, cites, scope=scope, solving=solving,
+                         anchor=_anchor(have or []))  # 순서가 기준 쪽 순서라 set 말고 원래 목록
     blocks, keys, labels = [], [], []
     for md, page, end in refs:
-        key = f"{_source_name(md)}|{page}"
-        if key in have_set:
+        name = _source_name(md)
+        if f"{name}|{page}" in have_set:
             continue
         text, used = _excerpt(md, page, BUDGET // len(refs), end)
         if not text:
             continue
         flow = _flow(md, page)
         blocks.append((f"· 흐름 (요약본):\n{flow}\n" if flow else "") + f"· 원문:\n{text}")
-        keys.append(key)
-        labels.append(f"{Path(_source_name(md)).stem[:24]} p.{used[0] if len(used) == 1 else f'{min(used)}–{max(used)}'}")
-    if not blocks:
-        return {"block": "", "keys": [], "label": ""}
-    head = ("[근거 자료 — 앱이 강의자료에서 미리 찾아 둔 부분. 이걸 근거로 답하고, 출처는 괄호 안 표기 그대로 단다. "
-            "여기 없는 내용이 필요할 때만 texts/에서 더 찾는다. 수식이 빠지거나 깨진 쪽이면 render.py로 그 쪽을 본다.]")
-    return {"block": head + "\n" + "\n\n".join(blocks), "keys": keys, "label": "자료 미리 찾음: " + ", ".join(labels)}
+        keys += [f"{name}|{p}" for p in [page, *(p for p in used if p != page)]]  # 중심 쪽 먼저 (기준 쪽 순서)
+        labels.append(f"{Path(name).stem[:24]} p.{used[0] if len(used) == 1 else f'{min(used)}–{max(used)}'}")
+    if clip:  # 잡은 그림이 든 쪽은 그림을 이미 봤다
+        keys += [f"img:{_source_name(md)}|{p}" for md, p in parse_cites(cites, _file_index(subject)) if p]
+    drawn = _figures(figs, have_set | set(keys), MAX_FIGS if refs else 1) if FIG_Q.search(question) and not solving else []
+    keys += [f"img:{name}|{p}" for _, name, p in drawn]  # 머무는 이어 묻기는 한 장만 (위 limit)
+    parts = []
+    if blocks:
+        parts.append("[근거 자료 — 앱이 강의자료에서 미리 찾아 둔 부분. 이걸 근거로 답하고, 출처는 괄호 안 표기 그대로 단다. "
+                     "여기 없는 내용이 필요할 때만 texts/에서 더 찾는다. 수식이 빠지거나 깨진 쪽이면 render.py로 그 쪽을 본다.]\n"
+                     + "\n\n".join(blocks))
+    if drawn:
+        parts.append("[그림 — 질문이 그림·파형·기호를 다룬다. 앱이 원본 쪽을 그려 두었으니 답하기 전에 Read로 먼저 본다. "
+                     "그림에 대한 말은 직접 본 것만 쓰고, 보지 않은 그림·자료에 없는 기준은 추측해서 단정하지 않는다 "
+                     "(일반 지식으로 보충하면 그렇다고 밝히고 그 문장엔 쪽 출처를 달지 않는다).]\n"
+                     + "\n".join(f"- `{path}` ({name} p.{p})" for path, name, p in drawn))
+        labels.append("그림 " + ", ".join(f"p.{p}" for *_, p in drawn))
+    if not parts:
+        return {"block": "", "keys": keys, "label": ""}
+    return {"block": "\n\n".join(parts), "keys": keys, "label": "자료 미리 찾음: " + ", ".join(labels)}
 
 
 if __name__ == "__main__":

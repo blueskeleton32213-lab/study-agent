@@ -129,19 +129,21 @@ def with_context(message: str, context: list[dict]) -> str:
 
 def with_ground(message: str, g: dict | None, send) -> str:
     """질문 창: 앱이 강의자료에서 미리 찾은 근거(ground.py)를 질문 앞에 붙이고, 넣은 쪽을 화면에 알린다.
-    g: {subject, quote, question, cites, scope, solving, have} — 못 찾거나 실패하면 질문만 그대로 (AI가 직접 찾는다)"""
+    g: {subject, quote, question, cites, scope, solving, have, clip} — 못 찾거나 실패하면 질문만 그대로 (AI가 직접 찾는다)"""
     if not g:
         return message
     try:
         r = ground.build(g.get("subject") or "", g.get("quote") or "", g.get("question") or "", g.get("cites") or [],
-                         scope=g.get("scope") or "", solving=bool(g.get("solving")), have=g.get("have") or [])
+                         scope=g.get("scope") or "", solving=bool(g.get("solving")), have=g.get("have") or [],
+                         clip=bool(g.get("clip")))
     except Exception as exc:  # noqa: BLE001  근거는 보조 기능: 무슨 오류든 질문은 그대로 보낸다 (응답 머리는 이미 보냄)
         print("근거 찾기 실패:", exc, file=sys.stderr)
         return message
+    if r["keys"]:  # 붙인 게 없어도(잡은 그림만 봤음) 기록은 남긴다
+        send({"type": "ground", "keys": r["keys"]})
     if not r["block"]:
         return message
     send({"type": "tool", "label": r["label"][:80]})
-    send({"type": "ground", "keys": r["keys"]})
     return r["block"] + "\n\n" + message
 
 
