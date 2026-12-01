@@ -301,10 +301,19 @@ function resetAsk() {  // 「새 대화」: 지금 대화는 이미 답마다 �
   if (had) toast("이전 대화는 대화 기록 → 질문 창에 저장했어요");
 }
 const askSolving = quote => quote ? quote.solving : !!(aw.scope?.key.startsWith("quiz:") && qz?.phase === "answer");
-function askMessage(q) {
+// 직전 튜터 답변 끝의 「확인 질문: …」 (없으면 ""). 「NGT」처럼 짧게 답하면 새 질문으로 읽혀
+// 근거 찾기가 그 낱말로 엉뚱한 쪽을 붙이고 AI가 용어 설명을 하던 문제 → 답일 수 있다고 알리고 근거도 그 질문으로 찾는다
+function lastCheckQ() {
+  const bot = aw.log.at(-1);
+  if (bot?.role !== "bot") return "";
+  const hits = [...bot.text.matchAll(/확인\s*질문\**\s*[:：]\**\s*(.+)/g)];
+  return hits.length ? hits.at(-1)[1].replace(/\*+/g, "").trim().slice(0, 300) : "";
+}
+function askMessage(q, check = "") {
   const quote = aw.quote, subject = quote?.subject || aw.subject || current;
   let m = subject ? `[현재 과목: ${subject}]\n` : "";
   if (aw.scope) m += `[질문 창 범위: ${aw.scope.label} — 이 범위에 대한 질문만 답한다. 관련 없는 질문이면 한 줄로 "질문하기에서 물어봐 주세요"라고만 답한다.]\n`;
+  if (check) m += `[직전 답변 끝의 확인 질문: «${check}» — 학생의 이 메시지는 그 확인 질문에 대한 답일 수 있다. 답이면 새 질문으로 읽지 말고 먼저 맞았는지 채점하고 짧게 이유를 단다.]\n`;
   const solving = askSolving(quote);
   if (!quote) return m + (solving ? "학생은 아직 문제를 푸는 중이다. 정답은 말하지 말고 힌트로만 돕는다 (답을 달라고 하면 그때).\n" : "") + q;
   m += `[질문 창 — 학생이 ${quote.where}에서 드래그한 부분에 대해 묻는다. 핵심부터 답하고 필요한 만큼만 쓴다 (좁은 창이라 군더더기·반복 없이).]\n`;
@@ -322,7 +331,10 @@ async function askSend(text) {
   const q = (text ?? $("#awInput").value).trim();
   if (!q || aw.busy) return;
   const inp = $("#awInput"); inp.value = ""; inp.style.height = "auto";
-  const message = askMessage(q), quote = aw.quote;
+  const quote = aw.quote, check = quote ? "" : lastCheckQ();  // 새로 드래그해 묻는 건 새 질문
+  const message = askMessage(q, check);
+  // 근거 찾기엔 답처럼 보일 때만(짧고 물음표 없음) 확인 질문을 섞는다 — 새 질문의 근거 쪽이 옛 질문에 끌려가지 않게
+  const checkAns = check && q.length <= 40 && !/[?？]/.test(q);
   aw.log.push({ role: "user", text: q, ...(quote ? { quote: { where: quote.where, text: quote.text, ...(quote.keep ? { img: quote.keep } : {}) } } : {}) });
   const body = $("#awBody");
   if (!aw.items && !aw.quote) body.innerHTML = "";
@@ -341,7 +353,7 @@ async function askSend(text) {
   const err = msg => { const e = document.createElement("div"); e.className = "err"; e.textContent = msg; bot.append(e); };
   try {
     // ground: 서버가 강의자료에서 근거 쪽을 미리 찾아 질문에 붙이는 데 쓴다 (tools/ground.py)
-    const ground = { subject: quote?.subject || aw.subject || current, quote: quote?.text || "", question: q, cites: quote?.cites || [],
+    const ground = { subject: quote?.subject || aw.subject || current, quote: quote?.text || "", question: checkAns ? `${check} ${q}` : q, cites: quote?.cites || [],
                      scope: aw.scope?.label || "", solving: askSolving(quote), have: aw.have };
     const res = await api("/api/chat", { method: "POST", stream: true, body: JSON.stringify({ message, session_id: aw.session, slot: "ask", ground }) });
     await readEvents(res, ev => {
